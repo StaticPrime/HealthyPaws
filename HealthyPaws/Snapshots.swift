@@ -6,7 +6,9 @@ import PuggleLink
 import SwiftUI
 
 /// `HealthyPaws -HPSnapshots <folder>` draws the window's pages with made-up records to PNGs in the folder, light and
-/// dark, then quits. It asks nothing of HealthyPaws Helper and changes nothing on the Mac.
+/// dark, then quits. It asks nothing of HealthyPaws Helper and changes nothing on the Mac. `-HPShots home-healthy,history`
+/// draws only those, and `-HPLight YES` only the light ones. Each window comes to the front while its picture is taken,
+/// so open the app with `open -W -n HealthyPaws.app --args …` for it to be the active one.
 @MainActor
 enum Snapshots {
     private static var folderPath: String? { UserDefaults.standard.string(forKey: "HPSnapshots") }
@@ -18,9 +20,11 @@ enum Snapshots {
             let folder = URL(fileURLWithPath: path, isDirectory: true)
             try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             NSApp.windows.forEach { $0.orderOut(nil) }
-            for (appearance, suffix) in [(NSAppearance.Name.aqua, ""), (.darkAqua, "-dark")] {
+            let wanted = UserDefaults.standard.string(forKey: "HPShots")?.split(separator: ",").map(String.init)
+            let appearances = [(NSAppearance.Name.aqua, ""), (.darkAqua, "-dark")]
+            for (appearance, suffix) in appearances.prefix(UserDefaults.standard.bool(forKey: "HPLight") ? 1 : 2) {
                 NSApp.appearance = NSAppearance(named: appearance)
-                for shot in shots {
+                for shot in shots where wanted?.contains(shot.name) != false {
                     let model = AppModel()
                     // A linked shot is a Mac whose GuardDog can be asked.
                     var sample = shot.snapshot
@@ -67,19 +71,34 @@ enum Snapshots {
     }
 
     private static func draw(_ view: AnyView, size: NSSize, to file: URL) async {
-        let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.titled, .closable],
-                              backing: .buffered, defer: false)
+        let window = NSWindow(contentRect: NSRect(origin: .zero, size: size),
+                              styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.contentViewController = NSHostingController(rootView: view)
         window.setContentSize(size)
-        window.setFrameOrigin(NSPoint(x: -20000, y: -20000))
-        window.orderFrontRegardless()
-        try? await Task.sleep(for: .milliseconds(700))
-        if let frame = window.contentView?.superview, let image = frame.bitmapImageRepForCachingDisplay(in: frame.bounds) {
-            frame.cacheDisplay(in: frame.bounds, to: image)
-            try? image.representation(using: .png, properties: [:])?.write(to: file)
-        }
+        window.center()
+        NSApp.activate()
+        window.makeKeyAndOrderFront(nil)
+        try? await Task.sleep(for: .milliseconds(900))
+        try? picture(of: window)?.representation(using: .png, properties: [:])?.write(to: file)
         window.close()
+    }
+
+    /// The window as the window server draws it (through `CGWindowListCreateImage`, looked up at run time: it's
+    /// deprecated, but a debug build may still use it), else drawn by its views, which loses the sidebar's selection.
+    private static func picture(of window: NSWindow) -> NSBitmapImageRep? {
+        typealias Create = @convention(c) (CGRect, UInt32, UInt32, UInt32) -> Unmanaged<CGImage>?
+        if let symbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImage") {
+            let create = unsafeBitCast(symbol, to: Create.self)
+            // Just this window (kCGWindowListOptionIncludingWindow), unframed, at full resolution.
+            if let image = create(.null, 1 << 3, UInt32(window.windowNumber), 1 << 0 | 1 << 3)?.takeRetainedValue() {
+                return NSBitmapImageRep(cgImage: image)
+            }
+        }
+        guard let frame = window.contentView?.superview,
+              let image = frame.bitmapImageRepForCachingDisplay(in: frame.bounds) else { return nil }
+        frame.cacheDisplay(in: frame.bounds, to: image)
+        return image
     }
 
     private static var shots: [Shot] {
@@ -141,12 +160,12 @@ enum Snapshots {
         var new = HelperSnapshot(version: AppModel.version, hasFullDiskAccess: false)
         new.definitions.isUpdating = true
         var all: [Shot] = []
-        all.append(Shot(name: "home-healthy", snapshot: ready))
+        all.append(Shot(name: "home-healthy", snapshot: ready, size: NSSize(width: 1100, height: 730)))
         all.append(Shot(name: "home-due", snapshot: due))
         all.append(Shot(name: "home-updating", snapshot: updating))
         all.append(Shot(name: "home-app-update", snapshot: newVersion))
         all.append(Shot(name: "home-first-run", snapshot: new))
-        all.append(Shot(name: "scan-running", snapshot: scanning, page: .scan))
+        all.append(Shot(name: "scan-running", snapshot: scanning, page: .scan, size: NSSize(width: 980, height: 640)))
         all.append(Shot(name: "scan-found", snapshot: found, page: .scan))
         var finding = scanning
         finding.openFindings = found.openFindings
@@ -157,7 +176,7 @@ enum Snapshots {
         let gathered = ["/Downloads", "/Downloads/Installer.pkg", "/Documents/Invoice.docm"]
             .map { URL(fileURLWithPath: NSHomeDirectory() + $0) }
         all.append(Shot(name: "scan-files", snapshot: ready, page: .scan, targets: gathered))
-        all.append(Shot(name: "definitions", snapshot: ready, page: .definitions, size: NSSize(width: 980, height: 900)))
+        all.append(Shot(name: "definitions", snapshot: ready, page: .definitions, size: NSSize(width: 980, height: 840)))
         var planned = ready
         planned.settings.systemTypes = [.windows, .documents]
         planned.settings.profiles = [
@@ -166,14 +185,14 @@ enum Snapshots {
             ScanProfile(name: "Mail attachments", paths: [home + "/Library/Mail"], types: [.documents, .email]),
         ]
         all.append(Shot(name: "scan-profiles", snapshot: planned, page: .scan))
-        all.append(Shot(name: "profiles", snapshot: planned, page: .profiles))
+        all.append(Shot(name: "profiles", snapshot: planned, page: .profiles, size: NSSize(width: 980, height: 680)))
         all.append(Shot(name: "profile-editor", snapshot: planned, editing: planned.settings.profiles[0],
                         size: NSSize(width: 540, height: 620)))
-        all.append(Shot(name: "statistics", snapshot: planned, page: .statistics, size: NSSize(width: 980, height: 960)))
-        all.append(Shot(name: "mac-health", snapshot: ready, page: .macHealth))
+        all.append(Shot(name: "statistics", snapshot: planned, page: .statistics, size: NSSize(width: 980, height: 735)))
+        all.append(Shot(name: "mac-health", snapshot: ready, page: .macHealth, size: NSSize(width: 980, height: 620)))
         all.append(Shot(name: "mac-health-apps", snapshot: ready, page: .macHealth, part: .apps))
         all.append(Shot(name: "mac-health-privacy", snapshot: ready, page: .macHealth, part: .privacy))
-        all.append(Shot(name: "dog-house", snapshot: ready, page: .dogHouse))
+        all.append(Shot(name: "dog-house", snapshot: ready, page: .dogHouse, size: NSSize(width: 980, height: 500)))
         all.append(Shot(name: "history", snapshot: ready, page: .history))
         all.append(Shot(name: "full-disk-access", snapshot: new, sheet: true, size: NSSize(width: 560, height: 360)))
         all.append(Shot(name: "settings-general", snapshot: ready, tab: .general, size: NSSize(width: 560, height: 520)))
@@ -182,15 +201,17 @@ enum Snapshots {
         all.append(Shot(name: "settings-integrations", snapshot: ready, tab: .integrations, size: NSSize(width: 560, height: 520)))
         all.append(Shot(name: "settings-integrations-linked", snapshot: ready, tab: .integrations, linked: true,
                         size: NSSize(width: 560, height: 520)))
-        // A program that's there, so what GuardDog can do about one is offered.
+        // GuardDog's cut-off is offered only for a program that's there: to see it, open with CFFIXED_USER_HOME set to a
+        // folder that holds a stand-in Applications/Free Player.app.
         var reported = found
-        var program = Finding(scanID: scan, path: "/System/Applications/Chess.app/Contents/MacOS/Chess",
+        var program = Finding(scanID: scan, path: home + "/Applications/Free Player.app/Contents/MacOS/Free Player",
                               name: "Osx.Trojan.Amos-10012345-0", source: .definitions, date: now,
-                              appPath: "/System/Applications/Chess.app")
+                              appPath: home + "/Applications/Free Player.app")
         program.evidence = ["GuardDog saw it try to reach bad.example.com, which is on a blocklist."]
         reported.openFindings = [program]
         all.append(Shot(name: "definitions-linked", snapshot: ready, page: .definitions, linked: true))
-        all.append(Shot(name: "scan-reported", snapshot: reported, page: .scan, linked: true))
+        all.append(Shot(name: "scan-reported", snapshot: reported, page: .scan, linked: true,
+                        size: NSSize(width: 980, height: 660)))
         all.append(Shot(name: "about", snapshot: ready, about: true, size: NSSize(width: 360, height: 460)))
         return all
     }
@@ -248,7 +269,7 @@ enum Snapshots {
             DogHouseItem(id: UUID(), originalPath: path, name: name, source: source, date: Date() - days * day,
                          size: size, isFolder: folder, needsAdministrator: false)
         }
-        let installer = item(home + "/Downloads/Update Flash.dmg", "Osx.Adware.Pirrit-77", .definitions, days: 1, size: 2_100_000)
+        let installer = item(home + "/Downloads/Video Update.dmg", "Osx.Adware.Pirrit-77", .definitions, days: 1, size: 2_100_000)
         let app = item("/Applications/Free Player.app", "Adware: Pirrit", .appleRules, days: 3, size: 48_000_000, folder: true)
         let agent = item(home + "/Library/LaunchAgents/com.example.helper.plist", "Osx.Trojan.Amos-10012345-0",
                          .definitions, days: 20, size: 900)

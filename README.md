@@ -2,9 +2,11 @@
 
 A free, open-source virus and malware scanner for the Mac, from PuggleSoft.
 
-HealthyPaws is being built and has no release yet. It needs a Mac with Apple silicon and macOS 14 or later.
+[Download HealthyPaws](https://github.com/StaticPrime/HealthyPaws/releases/latest/download/HealthyPaws.pkg), or read
+about it at [pugglesoft.com](https://pugglesoft.com/healthypaws.html). It's free, and needs a Mac with Apple silicon and
+macOS 14 or later.
 
-## What it does now
+## What it does
 
 - **Automatic protection** checks files as they arrive and change: downloads, browsers' downloads and caches, temporary
   folders, the places things start by themselves or hide, apps, every disk you attach, and anything downloaded or made
@@ -58,7 +60,7 @@ HealthyPaws is being built and has no release yet. It needs a Mac with Apple sil
 
   They talk over **HealthyPaws Link**, which no other program can use.
 
-GuardDog needs to be newer than version 1.0.8, and PMail newer than 1.1.6.
+Working together needs GuardDog 1.1.0 or later, or PMail 1.2.0 or later.
 
 ## What it can't do
 
@@ -116,8 +118,9 @@ Running the app registers HealthyPaws Helper as a login item. To take that back:
   `# HEALTHYPAWS-HARMLESS-TEST-MARKER`.
 - To try the reminders, a debug build can pretend days have passed:
   `defaults write com.pugglesoft.HealthyPaws.Helper HPDaysAhead -int 8` (and `defaults delete` it afterwards).
-- A debug build of the app draws its screens with made-up records:
-  `HealthyPaws.app/Contents/MacOS/HealthyPaws -HPSnapshots <folder>`
+- A debug build of the app draws its screens with made-up records, in light and in dark:
+  `open -W -n HealthyPaws.app --args -HPSnapshots <folder>` (`-HPShots home-healthy,dog-house` draws only those, and
+  `-HPLight YES` only the light ones)
 
 ### Releasing
 
