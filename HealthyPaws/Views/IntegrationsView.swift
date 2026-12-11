@@ -23,9 +23,11 @@ struct IntegrationsView: View {
                 }
                 Section("PMail") {
                     if !status.pMailInstalled {
-                        row("Not installed", "circle.dashed", "PMail can have HealthyPaws scan attachments.")
+                        row("Not installed", "circle.dashed",
+                            "PMail can have HealthyPaws scan attachments and check mail for phishing.")
                     } else if status.pMailLinked == true || model.worksWith(.pMail) {
-                        toggle(.pMail, "PMail has HealthyPaws scan attachments before you open them.")
+                        toggle(.pMail, "PMail has HealthyPaws scan attachments before you open them, and check mail for "
+                            + "phishing.")
                     } else {
                         row("Installed", "circle", "This version of PMail can’t work with HealthyPaws yet.")
                     }

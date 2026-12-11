@@ -34,7 +34,7 @@ extension HelperCore {
 
     /// What automatic protection checks files with. What a scan or another check is using is left as it is.
     func enginesForProtection() async -> Loaded? {
-        let types = settings.types(deep: settings.protectionIsDeep)
+        var types = settings.types(deep: settings.protectionIsDeep)
         // A scan being got ready has the engines first, and only one load is made for protection at a time. A check for
         // another app that loaded fewer types than protection needs is left to finish.
         while preparing != nil || loadingForProtection != nil || isLoadingForLink
@@ -43,6 +43,9 @@ extension HelperCore {
         }
         closing?.cancel()
         if run != nil || protector?.holds != nil || linkHolds != nil, let engines { return engines }
+        // The email definitions a check of PMail's mail added stay in: taking them out only to load them again for the
+        // next email would take longer than keeping them.
+        if let engines, engines.types == Set(types).union([.email]) { types = SignatureType.allCases.filter(engines.types.contains) }
         // Said while it loads, so a scan doesn't slip in a load of its own and leave these checked with fewer types.
         loadingForProtection = Set(types)
         defer { loadingForProtection = nil }

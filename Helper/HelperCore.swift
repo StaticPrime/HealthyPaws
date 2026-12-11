@@ -91,6 +91,8 @@ final class HelperCore {
     @ObservationIgnored var guardDog = GuardDogClient()
     /// The apps whose question, whether to work together, is on screen.
     @ObservationIgnored var asking: Set<LinkCaller> = []
+    /// When PMail last said its own question was on its screen.
+    @ObservationIgnored var pMailAskedAt: Date?
     /// Checks other apps asked for, waiting or under way. They go one at a time.
     @ObservationIgnored var linkChecks = 0
     @ObservationIgnored var linkTurn: Task<Void, Never>?

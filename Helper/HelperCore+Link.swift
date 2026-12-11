@@ -37,17 +37,27 @@ extension HelperCore {
     private func keep(_ consent: LinkConsent, with partner: LinkCaller) {
         var kept = consent
         kept.isAsking = false
+        let before = saved.links?[partner.rawValue]
         saved.links = (saved.links ?? [:]).merging([partner.rawValue: kept]) { _, new in new }
         save()
         // An answer given anywhere settles the question here.
         if kept.isOn != nil, asking.remove(partner) != nil { onNotice(.linkAnswered(partner)) }
+        // HealthyPaws never connects to PMail: it's told to come and ask.
+        if partner == .pMail, before?.isOn != kept.isOn {
+            DistributedNotificationCenter.default().postNotificationName(.init(PuggleLink.healthyPawsChanged), object: nil,
+                                                                         userInfo: nil, deliverImmediately: true)
+        }
         changed()
     }
 
     /// Another app says where it stands, and hears where HealthyPaws does.
     func linkConsent(_ request: ConsentRequest) -> LinkConsent {
         guard request.caller != .tool else { return LinkConsent() }
-        if request.caller == .pMail { saved.pMailLinks = true }
+        if request.caller == .pMail {
+            saved.pMailLinks = true
+            // PMail can't be asked what's on its screen, so what it last said is remembered for a while.
+            pMailAskedAt = request.consent.isAsking ? Date() : nil
+        }
         keep(consent(with: request.caller).merged(with: request.consent), with: request.caller)
         return consent(with: request.caller)
     }
@@ -55,7 +65,6 @@ extension HelperCore {
     /// The person's own answer, which the other app is told.
     func setIntegration(_ partner: LinkCaller, _ on: Bool) {
         keep(LinkConsent(isOn: on, date: Date()), with: partner)
-        // PMail hears it the next time it's in touch.
         if partner == .guardDog { Task { await syncWithGuardDog(mayAsk: false) } }
     }
 
@@ -63,7 +72,8 @@ extension HelperCore {
     /// with, takes an answer given there, and asks about any nobody has answered for.
     func lookForPartners() {
         Task { await syncWithGuardDog(mayAsk: true) }
-        if pMailCanLink { ask(.pMail) }
+        // Not while PMail is asking the same thing.
+        if pMailCanLink, Date().timeIntervalSince(pMailAskedAt ?? .distantPast) > 10 * 60 { ask(.pMail) }
     }
 
     /// Tells GuardDog where HealthyPaws stands, and takes its answer if that's the later one. Returns whether this
@@ -106,7 +116,7 @@ extension HelperCore {
         if let why = refusal(for: request.caller) { return failed(why) }
         heard(from: request.caller)
         let name = String((request.name as NSString).lastPathComponent.prefix(255))
-        return await inTurn { await self.check(file, name: name, for: request.caller) }
+        return await inTurn { await self.check(file, name: name, for: request.caller, purpose: request.purpose ?? .file) }
     }
 
     /// Checks a program and what starts it, and keeps what was seen of it with anything found.
@@ -167,8 +177,10 @@ extension HelperCore {
 
     private func failed(_ why: String) -> LinkVerdict { LinkVerdict(result: .failed, error: why) }
 
-    /// Loads these definition types for one check, and keeps anything else from loading fewer until it's done.
-    private func withTypes(_ chosen: [SignatureType], _ check: (Loaded) async -> LinkVerdict) async -> LinkVerdict {
+    /// Loads these definition types for one check, and keeps anything else from loading fewer until it's done. With
+    /// `keepsMore`, definitions already loaded that include these will do, rather than loading again.
+    private func withTypes(_ chosen: [SignatureType], keepsMore: Bool = false,
+                           _ check: (Loaded) async -> LinkVerdict) async -> LinkVerdict {
         if !saved.definitions.isReady {
             await withCheckedContinuation { done in updateDefinitions { done.resume() } }
         }
@@ -179,7 +191,9 @@ extension HelperCore {
         closing?.cancel()
         // Never fewer than a scan or automatic protection is checking with.
         var types = Set(chosen)
-        if run != nil || protector?.holds != nil, let engines { types.formUnion(engines.types) }
+        if let engines, run != nil || protector?.holds != nil || (keepsMore && engines.types.isSuperset(of: types)) {
+            types.formUnion(engines.types)
+        }
         linkHolds = types
         defer { linkHolds = nil }
         isLoadingForLink = true
@@ -189,13 +203,14 @@ extension HelperCore {
         return await check(loaded)
     }
 
-    private func check(_ file: FileHandle, name: String, for caller: LinkCaller) async -> LinkVerdict {
+    private func check(_ file: FileHandle, name: String, for caller: LinkCaller, purpose: LinkPurpose) async -> LinkVerdict {
         var info = stat()
         guard fstat(file.fileDescriptor, &info) == 0, info.st_mode & S_IFMT == S_IFREG else {
             return failed("That isn’t a file HealthyPaws can check.")
         }
         guard info.st_size <= LinkChecks.largestFile else { return failed("The file is too large to check.") }
-        return await withTypes(settings.types(for: caller)) { _ in
+        // Emails come in batches, between other checks: whatever is loaded that can check them is left loaded.
+        return await withTypes(settings.types(for: caller, purpose: purpose), keepsMore: purpose == .phishing) { _ in
             let engines = Engines(scanner: scanner, engine: engine)
             let definitions: ScanReply = await withCheckedContinuation { done in
                 engines.checkDefinitions(file, name: name) { done.resume(returning: $0) }

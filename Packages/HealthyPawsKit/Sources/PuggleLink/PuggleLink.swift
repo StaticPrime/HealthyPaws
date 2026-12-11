@@ -23,6 +23,10 @@ public nonisolated enum PuggleLink {
     public static let healthyPaws = "com.pugglesoft.HealthyPaws.Link"
     public static let guardDog = "com.pugglesoft.GuardDog.Link"
 
+    /// The distributed notification HealthyPaws posts when it's told whether to work with PMail, which it never connects
+    /// to: PMail hears it, if it's open, and asks where things stand. It carries nothing, so there's nothing to forge.
+    public static let healthyPawsChanged = "com.pugglesoft.HealthyPaws.LinkChanged"
+
     // The identifiers the apps are signed with.
     public static let healthyPawsApp = "com.pugglesoft.HealthyPaws"
     public static let healthyPawsHelper = "com.pugglesoft.HealthyPaws.Helper"
@@ -92,7 +96,7 @@ public nonisolated struct ConsentRequest: Codable, Sendable, Equatable {
     /// Says where the caller stands on working together, and hears where HealthyPaws does. `request` is a
     /// `ConsentRequest`; replies with a `LinkConsent`. Until the answer is yes, nothing below is done for GuardDog or PMail.
     func consent(_ request: Data, reply: @escaping @Sendable (Data) -> Void)
-    /// Checks one open file with the definition types chosen for the caller. `request` is a `ScanFileRequest`; replies
+    /// Checks one open file with the definition types its purpose calls for. `request` is a `ScanFileRequest`; replies
     /// with a `LinkVerdict`.
     func scanFile(_ file: FileHandle, request: Data, reply: @escaping @Sendable (Data) -> Void)
     /// Checks a program and what starts it, and keeps what was seen of it. `request` is a `ReportRequest`; replies with
@@ -138,14 +142,25 @@ public nonisolated struct HealthyPawsStatus: Codable, Sendable, Equatable {
     }
 }
 
+/// What a file is being checked for, which says which definitions check it.
+public nonisolated enum LinkPurpose: String, Codable, Sendable {
+    /// A file about to be opened or saved: the definition types chosen for the caller.
+    case file
+    /// An email, as it came from its server, checked for phishing alone.
+    case phishing
+}
+
 public nonisolated struct ScanFileRequest: Codable, Sendable, Equatable {
     /// The file's name, which can say what kind of file it is.
     public var name: String
     public var caller: LinkCaller
+    /// Nil is `file`.
+    public var purpose: LinkPurpose?
 
-    public init(name: String, caller: LinkCaller) {
+    public init(name: String, caller: LinkCaller, purpose: LinkPurpose? = nil) {
         self.name = name
         self.caller = caller
+        self.purpose = purpose
     }
 }
 
@@ -279,8 +294,8 @@ public nonisolated final class HealthyPawsClient: @unchecked Sendable {
     }
 
     /// Has an open file checked. It's read, never changed.
-    public func scan(_ file: FileHandle, name: String, caller: LinkCaller) async throws -> LinkVerdict {
-        let request = PuggleLink.encode(ScanFileRequest(name: name, caller: caller))
+    public func scan(_ file: FileHandle, name: String, caller: LinkCaller, purpose: LinkPurpose = .file) async throws -> LinkVerdict {
+        let request = PuggleLink.encode(ScanFileRequest(name: name, caller: caller, purpose: purpose))
         return try await ask { $0.scanFile(file, request: request, reply: $1) }
     }
 

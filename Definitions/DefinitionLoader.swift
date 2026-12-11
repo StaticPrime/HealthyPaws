@@ -39,9 +39,9 @@ final class DefinitionLoader {
     static let maxFileSize: Int64 = 500 * 1024 * 1024
 
     private func load(_ folder: String, into engine: OpaquePointer, signatures: inout UInt32) -> cl_error_t {
-        cl_engine_set_clcb_sigload(engine, { _, name, _, context in
-            guard let name, let context else { return 0 }
-            return Unmanaged<DefinitionLoader>.fromOpaque(context).takeUnretainedValue().skip(name) ? 1 : 0
+        cl_engine_set_clcb_sigload(engine, { kind, name, _, context in
+            guard let kind, let name, let context else { return 0 }
+            return Unmanaged<DefinitionLoader>.fromOpaque(context).takeUnretainedValue().skip(name, kind: kind) ? 1 : 0
         }, Unmanaged.passUnretained(self).toOpaque())
         // daily first: it carries the ignore list that main's definitions are checked against.
         for database in ["daily", "main"] {
@@ -54,8 +54,8 @@ final class DefinitionLoader {
         return load("bytecode", from: folder, into: engine, signatures: &signatures)
     }
 
-    private func skip(_ name: UnsafePointer<CChar>) -> Bool {
-        guard let type = SignatureType.type(ofName: name), let index = Self.order[type] else { return false }
+    private func skip(_ name: UnsafePointer<CChar>, kind: UnsafePointer<CChar>) -> Bool {
+        guard let type = SignatureType.type(ofName: name, loadedAs: kind), let index = Self.order[type] else { return false }
         counts[index] += 1
         // FNV-1a of each name, added up: the same names give the same total in any order.
         var hash: UInt64 = 0xcbf2_9ce4_8422_2325

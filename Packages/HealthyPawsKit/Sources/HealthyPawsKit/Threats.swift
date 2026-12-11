@@ -20,6 +20,7 @@ public enum Threats {
         if name.hasPrefix("Eicar") || name.contains("EICAR") {
             return "The standard antivirus test file. It’s harmless."
         }
+        if name.hasPrefix("Heuristics.Phishing.") { return "It looks like phishing: a link in it doesn’t go where it says." }
         if name.hasPrefix("Heuristics.") { return "Something about this file looks suspicious." }
         switch source {
         case .appleRules:

@@ -47,7 +47,8 @@ HealthyPaws is being built and has no release yet. It needs a Mac with Apple sil
 - **Works with GuardDog and PMail**, PuggleSoft's other apps, once you say yes. HealthyPaws looks for them each time it
   starts, so one installed later is found without reinstalling anything, and asks until you answer. Say no and it
   doesn't ask again; you can turn it on later in Settings ▸ Integrations. One answer covers both apps' sides, and turning it off in one turns it off in the other.
-  - PMail can have an attachment checked.
+  - PMail can have attachments checked before they're opened or saved, and new mail checked for phishing, which looks
+    for the definitions of scams that arrive by email and for links that don't go where they say.
   - GuardDog can send a program to be checked. HealthyPaws checks it and what starts it, keeps what GuardDog saw with
     anything it finds, and tells you.
   - HealthyPaws can ask GuardDog what a flagged program has been doing, and have it cut off from the internet if you
@@ -57,8 +58,7 @@ HealthyPaws is being built and has no release yet. It needs a Mac with Apple sil
 
   They talk over **HealthyPaws Link**, which no other program can use.
 
-Still to come: PMail doesn't ask or answer yet; that comes in an update of its own. GuardDog needs to be newer than
-version 1.0.8.
+GuardDog needs to be newer than version 1.0.8, and PMail newer than 1.1.6.
 
 ## What it can't do
 

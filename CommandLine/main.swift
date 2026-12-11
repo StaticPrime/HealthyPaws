@@ -8,10 +8,12 @@ import PuggleLink
 let usage = """
     usage: healthypaws status
            healthypaws scan [--move] FILE...
+           healthypaws mail FILE...
            healthypaws report PROGRAM [--blocklisted HOST]... [--saw TEXT]...
 
     status   how HealthyPaws and its definitions stand
     scan     has each file checked with every definition type; --move puts what's flagged in the Dog House
+    mail     has each email, saved as it came from its server, checked for phishing alone
     report   has a program, and what starts it, checked, along with what was seen of it
 
     It exits with 0 when nothing was flagged, 1 when something was, and 2 when it couldn't ask or check.
@@ -51,7 +53,8 @@ func run(_ arguments: [String]) async throws -> Int32 {
         print("Virus definitions: \(status.isReady ? "from \(built)" : "not downloaded yet")")
         return 0
 
-    case "scan" where !rest.isEmpty:
+    case "scan" where !rest.isEmpty, "mail" where !rest.isEmpty:
+        let purpose: LinkPurpose = arguments.first == "mail" ? .phishing : .file
         let move = rest.contains("--move")
         rest.removeAll { $0 == "--move" }
         let client = HealthyPawsClient(team: PawsIdentifiers.team)
@@ -62,7 +65,8 @@ func run(_ arguments: [String]) async throws -> Int32 {
                 results.append(.failed)
                 continue
             }
-            let verdict = try await client.scan(file, name: (path as NSString).lastPathComponent, caller: .tool)
+            let verdict = try await client.scan(file, name: (path as NSString).lastPathComponent, caller: .tool,
+                                                purpose: purpose)
             show(path, verdict)
             results.append(verdict.result)
             if move, verdict.canMove {

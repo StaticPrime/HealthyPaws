@@ -53,7 +53,7 @@ final class Notices: NSObject, UNUserNotificationCenterDelegate {
         let what = partner == .guardDog
             ? "GuardDog can send HealthyPaws programs to scan, and HealthyPaws can ask GuardDog what a program has been "
                 + "connecting to, or have it cut off once you confirm."
-            : "PMail can have HealthyPaws scan attachments before you open them."
+            : "PMail can have HealthyPaws scan attachments before you open them, and check new mail for phishing."
         alert.show("\(partner.name) is on this Mac. Should HealthyPaws work with it?",
                    what + " Nothing leaves your Mac. You can change this later in Settings ▸ Integrations.",
                    buttons: [("Turn On", { [weak self] in self?.core.setIntegration(partner, true) }),

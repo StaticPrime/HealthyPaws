@@ -79,6 +79,15 @@ public struct PawsSettings: Codable, Sendable, Equatable {
         caller == .pMail ? [.mac, .email] : [.mac]
     }
 
+    /// What an email checked for phishing is checked with: the definitions of scams that arrive by email, and Mac threats
+    /// as everywhere. ClamAV's own checks for links that don't go where they say come with any of them.
+    public static let phishingTypes: [SignatureType] = [.mac, .email]
+
+    /// The definition types that check a file another app sends, for what it's checked for.
+    public func types(for caller: LinkCaller, purpose: LinkPurpose) -> [SignatureType] {
+        purpose == .phishing ? Self.phishingTypes : types(for: caller)
+    }
+
     /// The definition types that check what another app sends. The `healthypaws` command tries them all.
     public func types(for caller: LinkCaller) -> [SignatureType] {
         let chosen = switch caller {

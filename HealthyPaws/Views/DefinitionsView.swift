@@ -90,7 +90,9 @@ struct DefinitionsView: View {
                     Text("What each scan checks for").font(.headline)
                     Text("A Quick Scan checks for Mac threats alone, so it stays quick. Your own profiles choose theirs."
                          + (partners.isEmpty ? "" : " What \(partners.map(\.name).joined(separator: " and ")) "
-                            + (partners.count == 1 ? "sends has a column of its own." : "send has columns of their own.")))
+                            + (partners.count == 1 ? "sends has a column of its own." : "send has columns of their own."))
+                         + (partners.contains(.pMail) ? " PMail’s is for attachments; mail it has checked for phishing is "
+                            + "checked for that alone." : ""))
                         .font(.caption).foregroundStyle(Theme.textSecondary)
                 }
                 Grid(alignment: .center, horizontalSpacing: 14, verticalSpacing: 8) {

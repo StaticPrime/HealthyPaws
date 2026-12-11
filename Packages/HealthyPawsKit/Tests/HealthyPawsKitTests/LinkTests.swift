@@ -88,6 +88,21 @@ struct LinkTests {
         #expect(LinkChecks.threat(name: "x", source: .appleRules, severity: .threat).type == "mac")
     }
 
+    @Test("An email is checked for phishing alone, and what ClamAV finds in its links counts as email")
+    func phishing() {
+        let settings = PawsSettings()
+        #expect(settings.types(for: .pMail, purpose: .phishing) == [.mac, .email])
+        #expect(settings.types(for: .pMail, purpose: .file) == settings.types(for: .pMail))
+        let spoofed = "Heuristics.Phishing.Email.SpoofedDomain"
+        #expect(LinkChecks.type(of: spoofed, source: .definitions) == .email)
+        #expect(Threats.summary(name: spoofed, source: .definitions).contains("phishing"))
+        let request = ScanFileRequest(name: "message.eml", caller: .pMail, purpose: .phishing)
+        #expect(PuggleLink.decode(ScanFileRequest.self, from: PuggleLink.encode(request)) == request)
+        // A request that doesn't say what for asks for the file to be checked.
+        let plain = Data(#"{"name":"a","caller":"pMail"}"#.utf8)
+        #expect(PuggleLink.decode(ScanFileRequest.self, from: plain)?.purpose == nil)
+    }
+
     @Test("Finds what starts a program, and tells programs from other files")
     func starting() throws {
         let folder = try TemporaryFolder()

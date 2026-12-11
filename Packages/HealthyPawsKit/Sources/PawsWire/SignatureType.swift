@@ -45,6 +45,12 @@ public enum SignatureType: String, CaseIterable, Codable, Sendable, Comparable {
 
     public static func type(of name: String) -> SignatureType? { name.withCString { type(ofName: $0) } }
 
+    /// The same, for something ClamAV is loading as `kind`. Its lists of the sites that phishing imitates (and of ones
+    /// that are fine) are read as "phishing": they name sites, not platforms, and the phishing check needs them.
+    public static func type(ofName name: UnsafePointer<CChar>, loadedAs kind: UnsafePointer<CChar>) -> SignatureType? {
+        strcmp(kind, "phishing") == 0 ? .email : type(ofName: name)
+    }
+
     private static func mentionsMac(_ name: UnsafePointer<CChar>) -> Bool {
         for word in ["macos", "osx"] {
             var from = name

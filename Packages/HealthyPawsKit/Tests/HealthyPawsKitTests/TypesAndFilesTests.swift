@@ -23,6 +23,15 @@ struct TypesAndFilesTests {
         #expect(SignatureType.type(of: name) == nil)
     }
 
+    @Test("The lists of sites phishing imitates are email definitions, whatever the sites are called", arguments: [
+        ("phishing", "H:paypal.com", SignatureType.email), ("phishing", "M:signin.macos.example.com:example.com", .email),
+        ("ndb", "Win.Trojan.Agent-1", .windows), ("ldb", "Osx.Trojan.Agent-1", .mac),
+    ])
+    func phishingLists(loadedAs: String, name: String, type: SignatureType) {
+        let found = name.withCString { name in loadedAs.withCString { SignatureType.type(ofName: name, loadedAs: $0) } }
+        #expect(found == type)
+    }
+
     private func kind(_ text: String, name: String = "file", executable: Bool = false) -> FileKind {
         .of(name: name, head: Array(text.utf8), executable: executable)
     }
