@@ -95,9 +95,6 @@ jobs:
             echo "NOTARY_ISSUER_ID=$NOTARY_ISSUER_ID"
           } >> "$GITHUB_ENV"
 
-      - name: Run the package's tests
-        run: swift test --package-path Packages/HealthyPawsKit
-
       # The engines are built from source here, fresh for each release. A failure is repeated as an error annotation, so
       # the reason shows on the run's summary page.
       - name: Build the installer

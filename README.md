@@ -124,8 +124,9 @@ Running the app registers HealthyPaws Helper as a login item. To take that back:
 
 ### Releasing
 
-`Tools/release.sh` raises the version, tags it and pushes. The Release workflow builds, signs and notarizes the
-installer and publishes it with the engines' source.
+Run the tests first (`swift test --package-path Packages/HealthyPawsKit`). `Tools/release.sh` then raises the version,
+tags it and pushes. The Release workflow builds, signs and notarizes the installer and publishes it with the engines'
+source.
 
 ## Contributing
 
