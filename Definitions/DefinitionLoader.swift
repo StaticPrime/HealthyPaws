@@ -12,6 +12,8 @@ final class DefinitionLoader {
     private let community: Bool
     private var counts = [Int](repeating: 0, count: SignatureType.allCases.count)
     private var sums = [UInt64](repeating: 0, count: SignatureType.allCases.count)
+    /// How many of `counts` came from the community's list.
+    private var listed = [Int](repeating: 0, count: SignatureType.allCases.count)
     private static let order = Dictionary(uniqueKeysWithValues: SignatureType.allCases.enumerated().map { ($1, $0) })
 
     init(keep: Set<SignatureType>, community: Bool) {
@@ -53,8 +55,13 @@ final class DefinitionLoader {
             let error = load(database, from: folder, into: engine, signatures: &signatures)
             if error != CL_SUCCESS { return error }
         }
-        // The stalkerware list, sorted into types like the rest. Should it fail to load, scans do without it.
-        if community, let list = Self.hashList() { _ = cl_load(list, engine, &signatures, Self.options) }
+        // The stalkerware list, sorted into types like the rest. Should it fail to load, scans do without it. It's left
+        // out of the counts, since the community's rules are counted by type on their own.
+        if community, let list = Self.hashList() {
+            let official = counts
+            _ = cl_load(list, engine, &signatures, Self.options)
+            listed = zip(counts, official).map(-)
+        }
         // Bytecode is loaded whole. Each program carries its own trigger, and ClamAV rejects the database as corrupt if
         // the filter drops one without the other.
         cl_engine_set_clcb_sigload(engine, nil, nil)
@@ -125,7 +132,7 @@ final class DefinitionLoader {
     func summary(versions: DefinitionVersions) -> DefinitionSummary {
         var counted: [String: Int] = [:], fingerprints: [String: String] = [:]
         for (index, type) in SignatureType.allCases.enumerated() {
-            counted[type.rawValue] = counts[index]
+            counted[type.rawValue] = counts[index] - listed[index]
             fingerprints[type.rawValue] = String(sums[index], radix: 16) + "-" + String(counts[index])
         }
         return DefinitionSummary(versions: versions, counts: counted, fingerprints: fingerprints)

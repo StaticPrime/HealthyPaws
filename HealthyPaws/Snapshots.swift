@@ -109,8 +109,6 @@ enum Snapshots {
                                                        "web": 15868, "mobile": 14338, "email": 2261, "media": 850, "other": 2228],
                                               appleVersion: "5377", appleRules: 591, lastChecked: now - 3000, lastUpdated: now - 40000)
         ready.definitions.lastSucceeded = now - 3000
-        ready.definitions.communityRules = 12_564
-        ready.definitions.communityUpdated = now - 40000
         ready.lastSystemScan = now - 4000
         ready.lastFullScan = now - 3 * 86400
         ready.dogHouseCount = 3
@@ -195,6 +193,14 @@ enum Snapshots {
             .map { URL(fileURLWithPath: NSHomeDirectory() + $0) }
         all.append(Shot(name: "scan-files", snapshot: ready, page: .scan, targets: gathered))
         all.append(Shot(name: "definitions", snapshot: ready, page: .definitions, size: NSSize(width: 980, height: 840)))
+        var extra = ready
+        extra.settings.usesCommunityRules = true
+        extra.definitions.communityRules = 12_564
+        extra.definitions.communityUpdated = now - 40000
+        extra.definitions.communityCounts = ["mac": 640, "windows": 9100, "documents": 310, "linux": 1150, "web": 380,
+                                             "mobile": 900, "email": 24, "other": 60]
+        all.append(Shot(name: "definitions-community", snapshot: extra, page: .definitions,
+                        size: NSSize(width: 980, height: 840)))
         var planned = ready
         planned.settings.systemTypes = [.windows, .documents]
         planned.settings.profiles = [

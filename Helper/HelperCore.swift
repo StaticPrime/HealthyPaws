@@ -325,6 +325,7 @@ final class HelperCore {
         let held = settings.usesCommunityRules ? PawsIdentifiers.rulesFolder().map(CommunityRules.summary) : nil
         saved.definitions.communityRules = (held?.total ?? 0) > 0 ? held?.total : nil
         saved.definitions.communityUpdated = held?.updated
+        saved.definitions.communityCounts = held?.counts
     }
 
     private func finishUpdate(_ reply: UpdateReply, askedForCommunity: Bool) {

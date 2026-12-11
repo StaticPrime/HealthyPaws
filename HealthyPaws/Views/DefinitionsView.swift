@@ -13,7 +13,6 @@ struct DefinitionsView: View {
                 if let snapshot = model.snapshot {
                     UpToDateReader(model: model) { status(snapshot.definitions, upToDate: $0) }
                     types(snapshot.definitions)
-                    apple(snapshot.definitions)
                     community(snapshot.definitions)
                 } else {
                     ProgressView("Waking HealthyPaws Helper…")
@@ -121,7 +120,7 @@ struct DefinitionsView: View {
                             if model.worksWith(.pMail) {
                                 uses(type, in: \.pMailTypes, LinkCaller.pMail.name)
                             }
-                            Text(definitions.counts[type.rawValue]?.formatted() ?? "—").monospacedDigit()
+                            Text(definitions.count(of: type)?.formatted() ?? "—").monospacedDigit()
                         }
                     }
                 }
@@ -150,8 +149,8 @@ struct DefinitionsView: View {
                     Text("Community rules").font(.headline)
                     Text("An extra: security researchers’ rules for more malware, spyware and adware. They’re newer and "
                          + "less tried than Apple’s and Cisco’s, so they can flag files that are fine. What they find is "
-                         + "reported for you to decide, never moved by itself. While this is off, none are downloaded or "
-                         + "checked.")
+                         + "reported for you to decide, never moved by itself. While this is on, they’re counted with each "
+                         + "type above. While it’s off, none are downloaded or checked.")
                         .font(.caption).foregroundStyle(Theme.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -166,26 +165,6 @@ struct DefinitionsView: View {
                             Text("Fetched \(Words.ago(updated).lowercased())")
                                 .font(.caption).foregroundStyle(Theme.textSecondary)
                         }
-                    }
-                }
-            }
-        }
-    }
-
-    private func apple(_ definitions: DefinitionsStatus) -> some View {
-        Card {
-            HStack(spacing: 12) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Apple’s malware rules").font(.headline)
-                    Text("Every scan uses them. macOS keeps them up to date, and HealthyPaws reads them where they are.")
-                        .font(.caption).foregroundStyle(Theme.textSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                Spacer(minLength: 0)
-                VStack(alignment: .trailing, spacing: 2) {
-                    Text(definitions.appleRules > 0 ? definitions.appleRules.formatted() : "—").monospacedDigit()
-                    if let version = definitions.appleVersion {
-                        Text("Version \(version)").font(.caption).foregroundStyle(Theme.textSecondary)
                     }
                 }
             }

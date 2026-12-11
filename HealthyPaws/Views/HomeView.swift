@@ -292,8 +292,7 @@ struct HomeView: View {
 
     private func definitionsDetail(_ definitions: DefinitionsStatus) -> String {
         if let error = definitions.error { return error }
-        let mac = definitions.counts[SignatureType.mac.rawValue] ?? 0
-        guard mac > 0 else { return "Updated by themselves, at least once a day" }
-        return "\(mac.formatted()) for the Mac, and Apple’s \(definitions.appleRules.formatted()) rules"
+        guard let mac = definitions.count(of: .mac), mac > 0 else { return "Updated by themselves, at least once a day" }
+        return "\(mac.formatted()) definitions for the Mac"
     }
 }

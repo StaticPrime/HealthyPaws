@@ -42,6 +42,17 @@ struct HealthTests {
         #expect(Health.of(snapshot, now: now).mood == .alarm)
     }
 
+    @Test("A type's count takes in Apple's rules for the Mac and the community's of that type: catches either going missing, or into the wrong type")
+    func countedByType() {
+        var definitions = DefinitionsStatus(counts: ["mac": 100, "windows": 200], appleRules: 5)
+        #expect(definitions.count(of: .mac) == 105)
+        #expect(definitions.count(of: .windows) == 200)
+        #expect(definitions.count(of: .linux) == nil)
+        definitions.communityCounts = ["mac": 10, "windows": 20]
+        #expect(definitions.count(of: .mac) == 115)
+        #expect(definitions.count(of: .windows) == 220)
+    }
+
     @Test("The definitions' server isn't asked again within a day of answering: catches a failed check, or definitions gone missing, holding Update Now back")
     func freshForADay() {
         var definitions = healthy.definitions

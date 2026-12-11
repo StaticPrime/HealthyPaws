@@ -282,6 +282,8 @@ public struct DefinitionsStatus: Codable, Sendable, Equatable {
     /// they're off, and until they've been fetched.
     public var communityRules: Int?
     public var communityUpdated: Date?
+    /// The same rules and fingerprints, by type.
+    public var communityCounts: [String: Int]?
     public var lastChecked: Date?
     /// When the databases last changed.
     public var lastUpdated: Date?
@@ -306,6 +308,12 @@ public struct DefinitionsStatus: Codable, Sendable, Equatable {
 
     /// Whether there are virus definitions to scan with yet.
     public var isReady: Bool { versions != nil }
+
+    /// How many definitions of a type there are in all that's checked: the virus definitions, Apple's rules with the
+    /// Mac's, and the community's while they're on. Nil until the virus definitions are counted.
+    public func count(of type: SignatureType) -> Int? {
+        counts[type.rawValue].map { $0 + (type == .mac ? appleRules : 0) + (communityCounts?[type.rawValue] ?? 0) }
+    }
 
     /// Definitions are fetched once a day at most, Cisco's and the community's alike.
     public static let checkEvery: TimeInterval = 24 * 60 * 60
