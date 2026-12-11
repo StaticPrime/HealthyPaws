@@ -16,9 +16,10 @@ public enum AutomaticMoves {
     /// A finding's target and what was in the file, for knowing it again.
     private static func key(_ finding: Finding) -> String { (finding.appPath ?? finding.path) + "\n" + (finding.hash ?? "") }
 
-    /// Whether a finding is sure enough to act on without asking. ClamAV's own guesses aren't.
+    /// Whether a finding is sure enough to act on without asking. ClamAV's own guesses aren't, and neither is another
+    /// system's malware, which can't harm this Mac and is the person's to decide about.
     public static func isCertain(_ finding: Finding) -> Bool {
-        finding.severity == .threat && !finding.name.hasPrefix("Heuristics.")
+        finding.severity == .threat && !finding.name.hasPrefix("Heuristics.") && finding.system == nil
     }
 
     /// Whether a file is one the person has said is fine, or has taken out of the Dog House on purpose.

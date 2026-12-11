@@ -14,15 +14,28 @@ macOS 14 or later.
 - **Quick Scan** goes through those same high-risk places, the startup items and the running programs, for Mac threats.
 - **System Scan** checks your whole Mac and attached disks: startup items and running programs first, then apps,
   browsers and your files. A **Deep Scan** is the same with the most definitions.
-- **You choose what each looks for.** Mac threats are always checked. Windows, documents, email and the other types can
-  go in the System Scan, the Deep Scan, both or neither. A Quick Scan stays Mac only.
+- **You choose what each looks for.** Mac threats are always checked. Windows, Linux and Unix, phones, documents, email
+  and the other types can go in the System Scan, the Deep Scan, both or neither. A Quick Scan stays Mac only.
+- **Malware for other systems** (Windows, Linux and Unix, Android, iPhone and iPad) can't harm your Mac unless you run
+  that system's programs on it, so it's treated differently:
+  - When a scan looks for it, it looks in files that arrive or get passed on: downloads, mail and message attachments,
+    other disks and network shares, cloud folders, and anything you scan by hand. Settings can have it look through your
+    whole Mac instead.
+  - Each find shows which system it's for. It's never moved by itself and the menu bar doesn't turn red: you choose
+    **Move to Dog House** or **Mark as Safe**.
+  - A file marked safe isn't flagged again unless it changes. History lists what you've allowed, and takes it back.
+  - Documents, web pages, email, scripts and anything that also works on a Mac are ordinary threats.
+- **Community rules** are an extra you can turn on, on the Definitions page. Security researchers' rules add more
+  malware, spyware and adware, for the Mac and other systems, along with a list of Android stalkerware. While they're on,
+  they're kept up to date at least once a day, and a scan uses those of the types it checks. They're newer and less tried, so they can
+  flag files that are fine: what they find is reported for you to decide about, never moved by itself.
 - **Scan profiles** of your own: what to check (files, folders and disks, the high-risk places, or the whole Mac), what
   to look for, and whether to start by itself.
 - **Scan Files** checks what you choose. Gather files and folders on the Scan page (add them, or drop them on the
   window), tick Deep Scan if you want, and start. Dropping on the Dock icon, or "Scan with HealthyPaws" in Finder's
   Services menu, checks at once.
 - It checks files against **Apple's own malware rules**, which macOS already carries, and against **ClamAV's virus
-  definitions**, which it downloads and keeps up to date by itself.
+  definitions**, with its list of potentially unwanted apps, which it keeps up to date by itself, at least once a day.
 - The **Dog House** holds what's been moved out of harm's way. Restore an item exactly as it was, or delete it.
   Nothing is deleted unless you say so.
 - **History** lists every scan and what was found, **Statistics** charts what they add up to, and **Definitions** shows
@@ -55,8 +68,8 @@ macOS 14 or later.
     anything it finds, and tells you.
   - HealthyPaws can ask GuardDog what a flagged program has been doing, and have it cut off from the internet if you
     say so.
-  - You choose what's looked for in what each sends, in columns of their own on the Definitions page. Mac threats are
-    always checked, and so is email and phishing for PMail.
+  - You choose what's looked for in what GuardDog sends and in PMail's attachments, in a column for each on the
+    Definitions page. Both start with every type ticked. Mac threats are always checked.
 
   They talk over **HealthyPaws Link**, which no other program can use.
 
@@ -74,7 +87,8 @@ Working together needs GuardDog 1.1.0 or later, or PMail 1.2.0 or later.
 ## Privacy
 
 Files are checked on your Mac. Nothing about them is sent anywhere, and there are no accounts or analytics.
-HealthyPaws connects only to Cisco, for the virus definitions, and to GitHub, to look for new versions of itself.
+HealthyPaws connects only to Cisco, for the virus definitions, and to GitHub, to look for new versions of itself and,
+if you turn community rules on, to fetch them.
 For Mac Health, macOS may ask Apple whether a developer's certificate has been withdrawn, as it does when you open
 an app. "Look It Up Online" opens a web search for a threat's name in your browser, only when you click it.
 
@@ -140,3 +154,13 @@ built on ClamAV are under version 2 or later. See [LICENSING.md](LICENSING.md).
 
 HealthyPaws scans with [ClamAV](https://www.clamav.net) by Cisco Talos and [YARA-X](https://github.com/VirusTotal/yara-x)
 by VirusTotal.
+
+The community rules aren't part of HealthyPaws. Each Mac downloads them from their authors, under their own licences:
+[Elastic's rules](https://github.com/elastic/protections-artifacts) (Elastic License 2.0),
+[YARA Forge](https://github.com/YARAHQ/yara-forge)'s core set (each rule under its source's licence), and
+[Echap's stalkerware list](https://github.com/AssoEchap/stalkerware-indicators) (CC BY 4.0).
+
+The Android robot is reproduced or modified from work created and shared by Google and used according to terms described
+in the [Creative Commons 3.0 Attribution License](https://creativecommons.org/licenses/by/3.0/). Tux, the penguin, was
+drawn by Larry Ewing (lewing@isc.tamu.edu) using The GIMP.
+Windows and the Windows logo are trademarks of the Microsoft group of companies.

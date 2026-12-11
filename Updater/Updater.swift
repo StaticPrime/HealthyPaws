@@ -5,22 +5,31 @@ import Foundation
 import os
 import PawsWire
 
-/// Gets ClamAV's databases from Cisco. It's sandboxed to the network and the definitions' folder: it downloads into a
-/// copy, checks the copy loads, and swaps it in all at once.
+/// Gets ClamAV's databases from Cisco, and, for whoever turns them on, the community rules from their authors. It's sandboxed to the network and
+/// the definitions' folder: it downloads into a copy, checks the copy loads, and swaps it in all at once.
 final class Updater: NSObject, UpdaterService, @unchecked Sendable {
     private let queue = DispatchQueue(label: "update", qos: .utility)
     private let log = Logger(subsystem: PawsIdentifiers.updater, category: "Updater")
     private static let databases = ["daily", "main", "bytecode"]
 
-    func update(reply: @escaping @Sendable (Data) -> Void) {
+    func update(community: Bool, reply: @escaping @Sendable (Data) -> Void) {
         queue.async { [self] in
-            let answer = update()
+            let answer = update(community: community)
+            // The rules come after, whatever became of the definitions: they're from other places.
+            if community { CommunityFetch.run(log: log) }
             log.info("Update: \(answer.outcome.rawValue, privacy: .public) \(answer.message ?? "", privacy: .public)")
             reply(Wire.encode(answer))
         }
     }
 
-    private func update() -> UpdateReply {
+    func communityRules(reply: @escaping @Sendable () -> Void) {
+        queue.async { [self] in
+            CommunityFetch.run(log: log)
+            reply()
+        }
+    }
+
+    private func update(community: Bool) -> UpdateReply {
         guard let current = PawsIdentifiers.definitionsFolder() else {
             return UpdateReply(.failed, message: "The updater couldn’t find the definitions’ folder.")
         }
@@ -58,7 +67,7 @@ final class Updater: NSObject, UpdaterService, @unchecked Sendable {
         guard let versions = DefinitionLoader.versions(in: staging.path) else {
             return UpdateReply(.failed, message: "The download is incomplete.", versions: existing)
         }
-        let loader = DefinitionLoader(keep: [.mac])
+        let loader = DefinitionLoader(keep: [.mac], community: community)
         do {
             let (engine, _) = try loader.engine(from: staging.path)
             cl_engine_free(engine)

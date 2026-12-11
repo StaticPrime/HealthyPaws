@@ -11,6 +11,8 @@ struct HomeView: View {
             VStack(spacing: 20) {
                 if let snapshot = model.snapshot {
                     hero(Health.of(snapshot), snapshot)
+                    let others = snapshot.openFindings.forOtherSystems
+                    if !others.isEmpty { otherSystemsCard(others) }
                     if let protection = snapshot.protection { protectionCard(protection, snapshot) }
                     if let health = snapshot.macHealth { healthCard(health) }
                     if let scan = model.history.scans.first { latestCard(scan) }
@@ -57,6 +59,8 @@ struct HomeView: View {
 
     private func detail(_ health: Health, _ snapshot: HelperSnapshot) -> String {
         if health == .needsDefinitions, let error = snapshot.definitions.error { return error }
+        // Not "nothing needs doing" while files for other systems wait to be decided about.
+        if health == .healthy, !snapshot.openFindings.forOtherSystems.isEmpty { return "Your Mac is fine. Good dog." }
         return health.detail
     }
 
@@ -156,6 +160,31 @@ struct HomeView: View {
         return parts.joined(separator: " · ")
     }
 
+    /// Other systems' malware waiting to be decided about, said quietly: it can't harm this Mac.
+    private func otherSystemsCard(_ others: [Finding]) -> some View {
+        Button { model.page = .scan } label: {
+            Card {
+                HStack(spacing: 14) {
+                    ForEach(OtherSystem.allCases.filter { system in others.contains { $0.system == system } }, id: \.self) {
+                        SystemBadge(system: $0)
+                    }
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Malware for other systems").font(.caption).foregroundStyle(Theme.textSecondary)
+                        Text(others.count == 1 ? "1 file to decide about" : "\(others.count.formatted()) files to decide about")
+                            .font(.title3.weight(.semibold))
+                        Text(others.count == 1 ? "It won’t harm this Mac. Mark it as safe or move it to the Dog House."
+                             : "They won’t harm this Mac. Mark them as safe or move them to the Dog House.")
+                            .font(.caption).foregroundStyle(Theme.textSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.right").foregroundStyle(Theme.textSecondary)
+                }
+            }
+        }
+        .buttonStyle(.plain)
+    }
+
     private func healthCard(_ health: HealthSummary) -> some View {
         Button { model.page = .macHealth } label: {
             Card {
@@ -209,6 +238,7 @@ struct HomeView: View {
         parts.append("\(Words.count(scan.checked, "file")) checked")
         if scan.unchanged > 0 { parts.append("\(scan.unchanged.formatted()) unchanged since last time") }
         parts.append(scan.threats > 0 ? "\(Words.count(scan.threats, "threat")) found" : "No threats found")
+        if let others = scan.otherSystems, others > 0 { parts.append("\(others.formatted()) for other systems") }
         return parts.joined(separator: " · ")
     }
 
@@ -267,7 +297,7 @@ struct HomeView: View {
     private func definitionsDetail(_ definitions: DefinitionsStatus) -> String {
         if let error = definitions.error { return error }
         let mac = definitions.counts[SignatureType.mac.rawValue] ?? 0
-        guard mac > 0 else { return "Updated by themselves, every few hours" }
+        guard mac > 0 else { return "Updated by themselves, at least once a day" }
         return "\(mac.formatted()) for the Mac, and Apple’s \(definitions.appleRules.formatted()) rules"
     }
 }

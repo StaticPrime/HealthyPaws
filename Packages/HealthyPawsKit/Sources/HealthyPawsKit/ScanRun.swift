@@ -29,6 +29,8 @@ public final class ScanRun: @unchecked Sendable {
         public var browsers: [String] = []
         /// When set, only the files it says are wanted are read.
         public var only: (@Sendable (_ path: String, _ info: stat) -> Bool)?
+        /// When set, other systems' malware is only looked for there. Nil looks everywhere.
+        public var otherSystemsIn: ArrivalPlaces?
 
         public init(request: ScanRequest, plan: ScanPlan, types: Set<SignatureType>, everyFileType: Bool = false,
                     excluded: [String] = [], keys: ScanCache.Keys, expectedFiles: Int? = nil) {
@@ -55,6 +57,7 @@ public final class ScanRun: @unchecked Sendable {
         var done = false
         var tooLarge = 0
         var unreadable = 0
+        var otherSystems = 0
         var asked = false
         var system: PauseReason?
         /// Resume was asked for despite the Mac's own reason to wait.
@@ -202,6 +205,7 @@ public final class ScanRun: @unchecked Sendable {
                                     unchanged: progress.unchanged, tooLarge: state.tooLarge,
                                     unreadable: state.unreadable, threats: progress.threats)
             record.name = setup.request.name
+            record.otherSystems = progress.otherSystems
             return Result(record: record, visited: state.visited)
         }
     }
@@ -306,6 +310,13 @@ public final class ScanRun: @unchecked Sendable {
         CacheEntry.isWrapped(path) ? CacheEntry.content(of: descriptor, size: size) : nil
     }
 
+    /// What an open file is. Nil when it can't be read.
+    public static func kind(of descriptor: Int32, path: String) -> FileKind? {
+        var info = stat()
+        guard fstat(descriptor, &info) == 0 else { return nil }
+        return kind(of: descriptor, size: info.st_size, name: (path as NSString).lastPathComponent, mode: info.st_mode)
+    }
+
     /// Nil when the file can't be read.
     private static func kind(of descriptor: Int32, size: off_t, name: String, mode: mode_t) -> FileKind? {
         var head = [UInt8](repeating: 0, count: FileKind.headLength)
@@ -350,21 +361,46 @@ public final class ScanRun: @unchecked Sendable {
         }
     }
 
-    /// What the two engines' answers about a file come to: Apple's rules first, then the virus definitions. Nil when
-    /// neither matched.
-    public static func detection(definitions: ScanReply, rules: EngineScanReply)
-        -> (name: String, source: DetectionSource, severity: Severity)? {
-        if let match = rules.matches.first {
-            return (Threats.appleName(rule: match.rule, description: match.description), .appleRules, .threat)
+    /// What the engines made of a file.
+    public struct Detection: Sendable, Equatable {
+        public var name: String
+        public var source: DetectionSource
+        public var severity: Severity
+        /// Who wrote the community rule.
+        public var credit: String?
+        /// The system it's malware for, when that isn't the Mac.
+        public var system: OtherSystem?
+    }
+
+    /// What the two engines' answers about a file come to. What's certain comes first, Apple's rules and then the virus
+    /// definitions; a community rule's match is only ever a suspicion. Whatever could harm this Mac comes before what
+    /// couldn't. `kind` says what the file is: without it, nothing is taken for another system's. Nil when nothing
+    /// matched.
+    public static func detection(definitions: ScanReply, rules: EngineScanReply, kind: FileKind? = nil) -> Detection? {
+        let elsewhere = kind.map { !OtherSystem.mayActOnMac($0) } ?? false
+        let name = definitions.name ?? "Unnamed"
+        func byDefinitions(_ severity: Severity) -> Detection {
+            Detection(name: name, source: .definitions, severity: severity,
+                      system: elsewhere ? OtherSystem.named(definition: name) : nil)
         }
-        guard definitions.verdict == .threat || definitions.verdict == .suspicious else { return nil }
-        return (definitions.name ?? "Unnamed", .definitions, definitions.verdict == .threat ? .threat : .suspicious)
+        var found = rules.matches.filter { !$0.isCommunity }.map {
+            Detection(name: Threats.appleName(rule: $0.rule, description: $0.description), source: .appleRules,
+                      severity: .threat)
+        }
+        if definitions.verdict == .threat { found.append(byDefinitions(.threat)) }
+        found += rules.matches.filter(\.isCommunity).map {
+            Detection(name: $0.title ?? $0.rule, source: .communityRules, severity: .suspicious, credit: $0.author,
+                      system: elsewhere ? OtherSystem.named(rule: $0.rule, space: $0.space) : nil)
+        }
+        if definitions.verdict == .suspicious { found.append(byDefinitions(.suspicious)) }
+        return found.first { $0.system == nil } ?? found.first
     }
 
     private func finish(path: String, file: FileHandle, wraps: Bool, identity: ScanCache.Identity, definitions: ScanReply,
                         rules: EngineScanReply) {
         with { $0.progress.checked += 1 }
-        guard let detection = Self.detection(definitions: definitions, rules: rules) else {
+        let found = Self.detection(definitions: definitions, rules: rules, kind: Self.kind(of: file.fileDescriptor, path: path))
+        guard let detection = found else {
             if definitions.verdict == .failed || rules.error != nil {
                 with { $0.unreadable += 1 }
             } else {
@@ -372,16 +408,27 @@ public final class ScanRun: @unchecked Sendable {
             }
             return
         }
+        // Not looked for here. It isn't remembered as clean, so it's seen when the whole Mac is asked for.
+        if detection.system != nil, let places = setup.otherSystemsIn, !places.holds(path) { return }
         // What's allowed is known by the file that's there, not by what a cache entry wraps.
         let hash = wraps ? FileHash.of(path: path) : FileHash.of(descriptor: file.fileDescriptor)
         if let hash, isAllowed(hash) { return }
-        with { $0.progress.threats += 1 }
+        with { state in
+            if detection.system == nil {
+                state.progress.threats += 1
+            } else {
+                state.otherSystems += 1
+                state.progress.otherSystems = state.otherSystems
+            }
+        }
         let download = Downloads.record(of: file.fileDescriptor)
         var finding = Finding(scanID: setup.id, path: path, name: detection.name, source: detection.source,
                               severity: detection.severity, date: Date(), size: identity.size,
                               appPath: Self.appBundle(holding: path), downloadedBy: download.app, downloadedFrom: download.from)
         finding.hash = hash
-        found(finding)
+        finding.credit = detection.credit
+        finding.system = detection.system
+        self.found(finding)
     }
 
     /// The app that's moved to the Dog House with a file inside it. A folder only named like an app, such as a

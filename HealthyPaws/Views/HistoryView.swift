@@ -91,7 +91,8 @@ struct HistoryView: View {
 
     private func result(_ scan: ScanRecord) -> String {
         switch scan.outcome {
-        case .completed: scan.threats == 0 ? "All clear" : Words.count(scan.threats, "threat")
+        case .completed: scan.threats > 0 ? Words.count(scan.threats, "threat")
+            : (scan.otherSystems ?? 0) > 0 ? "\(Words.count(scan.otherSystems ?? 0, "find")) for other systems" : "All clear"
         case .stopped: "Stopped"
         case .failed: "Didn’t finish"
         }
@@ -101,7 +102,7 @@ struct HistoryView: View {
         switch finding.state {
         case .open: "Nothing yet"
         case .quarantined: finding.automatic == true ? "Moved to the Dog House automatically" : "In the Dog House"
-        case .allowed: "Always allowed"
+        case .allowed: finding.system == nil ? "Always allowed" : "Marked as safe"
         case .restored: "Restored"
         case .deleted: "Deleted"
         case .gone: "Removed by something else"

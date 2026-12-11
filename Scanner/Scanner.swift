@@ -14,9 +14,12 @@ final class Scanner: NSObject, ScannerService, @unchecked Sendable {
         let versions: DefinitionVersions
         let summary: DefinitionSummary
         let loaded: Int
+        /// What stalkerware list it holds, if any.
+        let list: String
 
         init(pointer: OpaquePointer, types: Set<SignatureType>, versions: DefinitionVersions, summary: DefinitionSummary,
-             loaded: Int) {
+             loaded: Int, list: String) {
+            self.list = list
             self.pointer = pointer
             self.types = types
             self.versions = versions
@@ -55,16 +58,18 @@ final class Scanner: NSObject, ScannerService, @unchecked Sendable {
             return LoadReply(error: "The virus definitions haven’t downloaded yet.")
         }
         let types = Set(request.types)
-        if let engine = current.withLock({ $0 }), engine.types == types, engine.versions == versions {
+        if let engine = current.withLock({ $0 }), engine.types == types, engine.versions == versions,
+           engine.list == DefinitionLoader.hashListStamp(community: request.community) {
             return LoadReply(summary: engine.summary, loaded: engine.loaded)
         }
         // The old engine goes first: with every type loaded, two at once would take twice the memory.
         current.withLock { $0 = nil }
         do {
-            let loader = DefinitionLoader(keep: types)
+            let loader = DefinitionLoader(keep: types, community: request.community)
+            let list = DefinitionLoader.hashListStamp(community: request.community)
             let (pointer, loaded) = try loader.engine(from: folder)
             let engine = Engine(pointer: pointer, types: types, versions: versions,
-                                summary: loader.summary(versions: versions), loaded: loaded)
+                                summary: loader.summary(versions: versions), loaded: loaded, list: list)
             current.withLock { $0 = engine }
             return LoadReply(summary: engine.summary, loaded: loaded)
         } catch {
@@ -97,7 +102,8 @@ final class Scanner: NSObject, ScannerService, @unchecked Sendable {
         var scanned: UInt64 = 0
         let error = cl_scandesc_ex(file.fileDescriptor, name, &verdict, &alert, &scanned, engine.pointer, &options,
                                    nil, nil, nil, nil, nil, nil)
-        let found = alert.map { String(cString: $0) }
+        // ClamAV marks the names from lists nobody signed, as the stalkerware list is.
+        let found = alert.map { String(cString: $0).replacingOccurrences(of: ".UNOFFICIAL", with: "") }
         // ClamAV 1.5 returns CL_VIRUS for a strong match, besides setting the verdict.
         if verdict == CL_VERDICT_STRONG_INDICATOR { return ScanReply(.threat, name: found ?? "Unnamed") }
         if verdict == CL_VERDICT_POTENTIALLY_UNWANTED { return ScanReply(.suspicious, name: found ?? "Unnamed") }

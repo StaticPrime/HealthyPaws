@@ -27,8 +27,9 @@ struct ResultsView: View {
     }
 
     private var header: some View {
-        HStack(spacing: 18) {
-            HealthBadge(health: .threats(findings.count), size: 56)
+        let threats = findings.threats.count
+        return HStack(spacing: 18) {
+            HealthBadge(health: threats > 0 ? .threats(threats) : .healthy, size: 56)
             VStack(alignment: .leading, spacing: 4) {
                 Text(title).font(.title.bold())
                 account
@@ -64,19 +65,24 @@ struct ResultsView: View {
     }
 
     private var title: String {
-        if !findings.isEmpty { return Health.threats(findings.count).headline }
+        if !findings.isEmpty {
+            let threats = findings.threats.count
+            return threats > 0 ? Health.threats(threats).headline : "Nothing here can harm your Mac"
+        }
         switch model.snapshot?.result?.outcome {
         case .stopped: return "Scan stopped"
         case .failed: return "The scan didn’t finish"
         default:
             // Something was found, and has since been moved or allowed.
-            return (model.snapshot?.result?.threats ?? 0) > 0 ? "All dealt with. Good dog!" : "All clear. Good dog!"
+            let found = (model.snapshot?.result?.threats ?? 0) + (model.snapshot?.result?.otherSystems ?? 0)
+            return found > 0 ? "All dealt with. Good dog!" : "All clear. Good dog!"
         }
     }
 
     private func summary(_ result: ScanRecord) -> String {
         var parts = ["\(result.title): \(Words.count(result.checked, "file")) checked in \(Words.duration(result.finishedAt.timeIntervalSince(result.startedAt)))"]
         if result.unchanged > 0 { parts.append("\(result.unchanged.formatted()) unchanged since last time") }
+        if let others = result.otherSystems, others > 0 { parts.append("\(Words.count(others, "find")) for other systems") }
         if result.tooLarge > 0 { parts.append("\(result.tooLarge.formatted()) too large to check") }
         if result.unreadable > 0 { parts.append("\(result.unreadable.formatted()) couldn’t be read") }
         return parts.joined(separator: " · ")
@@ -97,8 +103,13 @@ struct FindingsList: View {
     @State private var working = false
     /// Ticked by the person: GuardDog is to cut off what's moved.
     @State private var cutsOff = false
+    /// Other systems' finds waiting for a yes: moved when they're inside apps, or all marked safe at once.
+    @State private var moving: [Finding]?
+    @State private var markingAll = false
 
-    private var findings: [Finding] { model.openFindings }
+    /// What could harm this Mac, and what couldn't: only the first is chosen for moving ahead of time.
+    private var findings: [Finding] { model.openFindings.threats }
+    private var others: [Finding] { model.openFindings.forOtherSystems }
     private var chosen: [UUID] { findings.map(\.id).filter { !model.leftOut.contains($0) } }
 
     /// Offered when GuardDog can be asked, and something chosen is a program it could cut off.
@@ -121,6 +132,7 @@ struct FindingsList: View {
                             if chosen { model.leftOut.remove(finding.id) } else { model.leftOut.insert(finding.id) }
                         }))
                 }
+                if !others.isEmpty { otherSystems }
             }
             .scrollContentBackground(.hidden)
             actions
@@ -132,6 +144,72 @@ struct FindingsList: View {
         } message: {
             Text("HealthyPaws won’t flag these again, unless they change. Only do this for files you trust.")
         }
+        .confirmationDialog("Mark \(Words.count(others.count, "file")) as safe?", isPresented: $markingAll) {
+            Button("Mark All as Safe") { act([.alwaysAllow(findings: others.map(\.id))]) }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("HealthyPaws won’t flag these again, unless they change. You can undo this in History ▸ Allowed.")
+        }
+        .confirmationDialog(moveTitle, isPresented: Binding(get: { moving != nil }, set: { if !$0 { moving = nil } }),
+                            presenting: moving) { found in
+            Button("Move to Dog House", role: .destructive) { act([.moveToDogHouse(findings: found.map(\.id))]) }
+            Button("Cancel", role: .cancel) {}
+        } message: { found in
+            Text(moveWarning(found))
+        }
+    }
+
+    /// Malware for other systems: nothing is chosen or moved until the person says.
+    private var otherSystems: some View {
+        Section {
+            // A row of its own, where it can run to as many lines as it needs.
+            Text(wontHarm).font(.callout).foregroundStyle(Theme.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+            ForEach(others) { finding in
+                OtherSystemRow(finding: finding, model: model,
+                               move: {
+                                   if finding.appPath == nil {
+                                       act([.moveToDogHouse(findings: [finding.id])])
+                                   } else {
+                                       moving = [finding]
+                                   }
+                               },
+                               markSafe: { act([.alwaysAllow(findings: [finding.id])]) })
+                    .disabled(working)
+            }
+        } header: {
+            HStack {
+                Text("Malware for other systems").font(.headline)
+                Spacer(minLength: 8)
+                if others.count > 1 {
+                    Button("Mark All as Safe…") { markingAll = true }
+                    Button("Move All…") { moving = others }
+                }
+            }
+            .disabled(working)
+        }
+    }
+
+    private var wontHarm: String {
+        let runs = [OtherSystem.windows, .linux].filter { system in others.contains { $0.system == system } }
+            .map { $0 == .windows ? "Windows" : "Linux" }
+        let unless = runs.isEmpty ? "" : " unless you run \(runs.joined(separator: " or ")) programs on it"
+        return "These won’t harm this Mac\(unless), but don’t pass them on. Nothing is moved until you say."
+    }
+
+    private var moveTitle: String {
+        (moving?.count ?? 0) == 1 ? "Move it to the Dog House?" : "Move \(moving?.count ?? 0) files to the Dog House?"
+    }
+
+    /// A file inside an app takes the whole app with it, which may be one that's wanted.
+    private func moveWarning(_ found: [Finding]) -> String {
+        let apps = Set(found.compactMap(\.appPath).map { (($0 as NSString).lastPathComponent as NSString).deletingPathExtension })
+            .sorted()
+        guard let first = apps.first else { return "You can restore them from the Dog House." }
+        let which = apps.count == 1 ? "\(first), and moving it moves the whole app"
+            : "apps (\(apps.joined(separator: ", "))), and moving them moves the whole apps"
+        let inside = found.count == 1 ? "This file is inside " : "Some are inside "
+        return inside + which + ". An app that’s moved won’t open until you restore it."
     }
 
     private var actions: some View {
@@ -142,27 +220,32 @@ struct FindingsList: View {
             }
             Spacer()
             if working { ProgressView().controlSize(.small) }
-            if canCutOff {
-                Toggle("Also cut off from the internet", isOn: $cutsOff)
-                    .toggleStyle(.checkbox)
-                    .help("GuardDog will deny the programs you move every connection.")
-            }
-            Button("Always Allow…") { allowing = true }
-                .disabled(chosen.isEmpty)
-            // Return moves them only once the scan is over: the list can appear at any moment while it runs.
-            Button("Move to Dog House") {
-                // Cut off first: GuardDog knows a program by what's there now.
-                act(canCutOff && cutsOff ? [.cutOff(findings: chosen), .moveToDogHouse(findings: chosen)]
-                    : [.moveToDogHouse(findings: chosen)])
-            }
-                .buttonStyle(.borderedProminent)
-                .keyboardShortcut(done == nil ? nil : .defaultAction)
-                .disabled(chosen.isEmpty)
+            if !findings.isEmpty { choices }
         }
         .controlSize(.large)
         .disabled(working)
         .padding(16)
         .background(.bar)
+    }
+
+    /// What to do about the threats that are ticked.
+    @ViewBuilder private var choices: some View {
+        if canCutOff {
+            Toggle("Also cut off from the internet", isOn: $cutsOff)
+                .toggleStyle(.checkbox)
+                .help("GuardDog will deny the programs you move every connection.")
+        }
+        Button("Always Allow…") { allowing = true }
+            .disabled(chosen.isEmpty)
+        // Return moves them only once the scan is over: the list can appear at any moment while it runs.
+        Button("Move to Dog House") {
+            // Cut off first: GuardDog knows a program by what's there now.
+            act(canCutOff && cutsOff ? [.cutOff(findings: chosen), .moveToDogHouse(findings: chosen)]
+                : [.moveToDogHouse(findings: chosen)])
+        }
+            .buttonStyle(.borderedProminent)
+            .keyboardShortcut(done == nil ? nil : .defaultAction)
+            .disabled(chosen.isEmpty)
     }
 
     private func act(_ commands: [HelperCommand]) {
@@ -171,6 +254,75 @@ struct FindingsList: View {
             for command in commands { await model.send(command) }
             working = false
         }
+    }
+}
+
+/// A file holding malware for another system: which system, what it is, and the two things that can be done.
+private struct OtherSystemRow: View {
+    let finding: Finding
+    let model: AppModel
+    let move: () -> Void
+    let markSafe: () -> Void
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            if let system = finding.system { SystemBadge(system: system) }
+            VStack(alignment: .leading, spacing: 3) {
+                Text(finding.fileName).font(.headline)
+                Text(Threats.summary(name: finding.name, source: finding.source))
+                Text(Words.path(finding.path))
+                    .font(.caption).foregroundStyle(Theme.textSecondary)
+                    .lineLimit(2).truncationMode(.middle)
+                    .textSelection(.enabled)
+                Text("\(finding.name) · found by \(finding.source.title)"
+                     + (finding.credit.map { ", rule by \($0)" } ?? ""))
+                    .font(.caption).foregroundStyle(Theme.textSecondary)
+                if let app = finding.appPath {
+                    Label("Inside \((app as NSString).lastPathComponent)", systemImage: "app")
+                        .font(.caption).foregroundStyle(Theme.textSecondary)
+                }
+                HStack {
+                    Button("Mark as Safe", action: markSafe)
+                    Button("Move to Dog House", action: move)
+                }
+                .padding(.top, 4)
+            }
+            Spacer(minLength: 0)
+            Menu {
+                FileActions(finding: finding)
+            } label: {
+                Image(systemName: "ellipsis.circle")
+            }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .accessibilityLabel("More about \(finding.fileName)")
+        }
+        .padding(.vertical, 6)
+        .contextMenu { FileActions(finding: finding) }
+    }
+}
+
+/// What can be done with a flagged file besides deciding about it.
+private struct FileActions: View {
+    let finding: Finding
+
+    var body: some View {
+        Button("Show in Finder") {
+            NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: finding.path)])
+        }
+        Button("Look It Up Online") { lookUp() }
+        Button("Copy Path") {
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(finding.path, forType: .string)
+        }
+    }
+
+    /// Searches the web for the threat's name, and nothing about the file.
+    private func lookUp() {
+        var search = URLComponents(string: "https://duckduckgo.com/")!
+        search.queryItems = [URLQueryItem(name: "q", value: "\(finding.name) malware")]
+        if let url = search.url { NSWorkspace.shared.open(url) }
     }
 }
 
@@ -195,7 +347,8 @@ private struct FindingRow: View {
                     .font(.caption).foregroundStyle(Theme.textSecondary)
                     .lineLimit(2).truncationMode(.middle)
                     .textSelection(.enabled)
-                Text("\(finding.name) · found by \(finding.source.title)")
+                Text("\(finding.name) · found by \(finding.source.title)"
+                     + (finding.credit.map { ", rule by \($0)" } ?? ""))
                     .font(.caption).foregroundStyle(Theme.textSecondary)
                 if let origin {
                     Label(origin, systemImage: "arrow.down.circle").font(.caption).foregroundStyle(Theme.textSecondary)
@@ -231,16 +384,7 @@ private struct FindingRow: View {
         }
     }
 
-    @ViewBuilder private var actions: some View {
-        Button("Show in Finder") {
-            NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: finding.path)])
-        }
-        Button("Look It Up Online") { lookUp() }
-        Button("Copy Path") {
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(finding.path, forType: .string)
-        }
-    }
+    private var actions: some View { FileActions(finding: finding) }
 
     private var origin: String? {
         let app = finding.downloadedBy
@@ -263,12 +407,5 @@ private struct FindingRow: View {
         let blocked = network.destinations.filter(\.isBlocklisted).map(\.host)
         if let first = blocked.first { parts.append("\(blocked.count) on a blocklist (\(first))") }
         return "GuardDog: " + parts.joined(separator: ", ")
-    }
-
-    /// Searches the web for the threat's name, and nothing about the file.
-    private func lookUp() {
-        var search = URLComponents(string: "https://duckduckgo.com/")!
-        search.queryItems = [URLQueryItem(name: "q", value: "\(finding.name) malware")]
-        if let url = search.url { NSWorkspace.shared.open(url) }
     }
 }

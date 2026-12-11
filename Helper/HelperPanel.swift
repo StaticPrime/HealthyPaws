@@ -59,8 +59,8 @@ struct HelperPanel: View {
                 }
             }
             Divider()
-            if !core.openFindings.isEmpty {
-                ForEach(core.openFindings.prefix(3)) { finding in
+            if !core.openFindings.threats.isEmpty {
+                ForEach(core.openFindings.threats.prefix(3)) { finding in
                     Button { open("results") } label: {
                         Label(finding.fileName, systemImage: "exclamationmark.triangle.fill")
                             .lineLimit(1).truncationMode(.middle)
@@ -68,6 +68,13 @@ struct HelperPanel: View {
                     }
                     .buttonStyle(.plain)
                 }
+            }
+            let others = core.openFindings.forOtherSystems.count
+            if others > 0 {
+                Button { open("results") } label: {
+                    Label(Words.count(others, "file") + " for other systems to look at", systemImage: "info.circle")
+                }
+                .buttonStyle(.plain)
             }
             Button { open("dog-house") } label: {
                 Label("Dog House: \(Words.count(core.dogHouseCount, "item"))", systemImage: "house.fill")

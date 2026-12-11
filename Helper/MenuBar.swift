@@ -82,7 +82,7 @@ final class MenuBar: NSObject, NSPopoverDelegate {
     /// Red while a threat needs doing something about, orange or yellow for what's falling behind; while a scan gets
     /// on, it breathes.
     private func draw(_ item: NSStatusItem) {
-        let tint: Tint = !core.openFindings.isEmpty ? .alarm : core.urgency == .overdue ? .overdue
+        let tint: Tint = !core.openFindings.threats.isEmpty ? .alarm : core.urgency == .overdue ? .overdue
             : core.urgency == .due ? .due : .none
         let description = tint == .alarm ? "HealthyPaws: a threat needs your attention"
             : core.isScanning ? (core.isWorking ? "HealthyPaws: scanning"

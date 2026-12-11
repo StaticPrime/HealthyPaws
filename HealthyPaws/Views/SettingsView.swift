@@ -99,6 +99,15 @@ struct SettingsView: View {
                     Text("Photos, video, music and other files that can’t carry Mac threats too. Slower.")
                 }
             }
+            Section("Windows, Linux and phone malware") {
+                Picker("Look for it", selection: setting(\.otherSystems)) {
+                    Text("In files that arrive or get passed on").tag(OtherSystemsReach.arrivals)
+                    Text("Everywhere on your Mac").tag(OtherSystemsReach.everywhere)
+                }
+                .pickerStyle(.radioGroup)
+                Text("Files that arrive or get passed on are downloads, mail and message attachments, other disks and network drives, cloud folders and anything you scan by hand. This malware can’t harm your Mac, so it’s never moved by itself. Which scans look for it is set on the Definitions page.")
+                    .font(.caption).foregroundStyle(Theme.textSecondary)
+            }
             if let status, status.isOn {
                 Section("Web browsers") {
                     ForEach(status.browsers) { browser in

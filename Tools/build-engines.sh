@@ -171,8 +171,12 @@ build_clamav() {
     mark clamav "$CLAMAV_VERSION"
 }
 
+# Besides its core, YARA-X's modules: those that read Mac, Windows, Linux and .NET programs, hashes and arithmetic.
+YARAX_FEATURES="capi,pulley,yara-x/constant-folding,yara-x/exact-atoms,yara-x/fast-regexp"
+YARAX_MODULES="hash-module,macho-module,pe-module,elf-module,dotnet-module,math-module,string-module,time-module,console-module"
+
 build_yarax() {
-    built yarax "$YARAX_VERSION" && return
+    built yarax "$YARAX_VERSION $YARAX_MODULES" && return
     say "YARA-X $YARAX_VERSION"
     local dir="$SOURCES/yarax"
     if [ ! -d "$dir/src/.git" ]; then
@@ -181,16 +185,14 @@ build_yarax() {
     fi
     [ "$(git -C "$dir/src" rev-parse HEAD)" = "$YARAX_COMMIT" ] || { echo "YARA-X is not the pinned commit" >&2; exit 1; }
     # The interpreter (pulley) instead of compiling rules to machine code, so the engine needs no JIT permission.
-    # Only the modules rules for the Mac could use.
     (cd "$dir/src"
      cargo build --release --locked -p yara-x-capi --no-default-features \
-         --features "capi,pulley,yara-x/constant-folding,yara-x/exact-atoms,yara-x/fast-regexp" \
-         --features "hash-module,macho-module,math-module,string-module,time-module,console-module" \
+         --features "$YARAX_FEATURES" --features "$YARAX_MODULES" \
          >"$dir/build.log" 2>&1)
     mkdir -p "$PREFIX/lib" "$PREFIX/include"
     cp "$dir/src/target/release/libyara_x_capi.a" "$PREFIX/lib/"
     cp "$dir/src/capi/include/yara_x.h" "$PREFIX/include/"
-    mark yarax "$YARAX_VERSION"
+    mark yarax "$YARAX_VERSION $YARAX_MODULES"
 }
 
 # notices <name> <folder>: copies the license files at the top of a source folder into build/engines/licenses/<name>.
@@ -246,8 +248,7 @@ build_licenses() {
     cp "$SOURCES"/clamav/src/COPYING/* "$PREFIX/licenses/clamav/"
     crate_notices clamav "$SOURCES/clamav/src" "$SOURCES/clamav/src/libclamav_rust/Cargo.toml" --offline
     crate_notices yarax "$SOURCES/yarax/src" "$SOURCES/yarax/src/capi/Cargo.toml" --no-default-features \
-        --features "capi,pulley,yara-x/constant-folding,yara-x/exact-atoms,yara-x/fast-regexp" \
-        --features "hash-module,macho-module,math-module,string-module,time-module,console-module"
+        --features "$YARAX_FEATURES" --features "$YARAX_MODULES"
     git -C "$SOURCES/yarax/src" archive --format=tar.gz --prefix="yara-x-$YARAX_VERSION/" \
         -o "$SOURCES/yarax/yara-x-$YARAX_VERSION.tar.gz" HEAD
 }

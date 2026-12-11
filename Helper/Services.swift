@@ -48,16 +48,16 @@ nonisolated final class ServiceConnection: @unchecked Sendable {
 
 nonisolated final class ScannerClient: @unchecked Sendable {
     private let service = ServiceConnection(PawsIdentifiers.scanner, ScannerService.self)
-    private let state = OSAllocatedUnfairLock(initialState: (types: [SignatureType](), isLoaded: false))
+    private let state = OSAllocatedUnfairLock(initialState: (types: [SignatureType](), community: false, isLoaded: false))
 
     init() {
         service.lost = { [state] in state.withLock { $0.isLoaded = false } }
     }
 
-    func load(_ types: [SignatureType], reply: @escaping @Sendable (LoadReply) -> Void) {
-        state.withLock { $0.types = types }
+    func load(_ types: [SignatureType], community: Bool, reply: @escaping @Sendable (LoadReply) -> Void) {
+        state.withLock { ($0.types, $0.community) = (types, community) }
         service.send(ScannerService.self, failure: { reply(LoadReply(error: $0)) }) { scanner in
-            scanner.load(Wire.encode(LoadRequest(types: types))) { [state] data in
+            scanner.load(Wire.encode(LoadRequest(types: types, community: community))) { [state] data in
                 let answer = Wire.decode(LoadReply.self, from: data) ?? LoadReply(error: "The scanner’s answer wasn’t understood.")
                 state.withLock { $0.isLoaded = answer.error == nil }
                 reply(answer)
@@ -66,11 +66,11 @@ nonisolated final class ScannerClient: @unchecked Sendable {
     }
 
     func scan(_ file: FileHandle, name: String, reply: @escaping @Sendable (ScanReply) -> Void) {
-        let (types, isLoaded) = state.withLock { ($0.types, $0.isLoaded) }
+        let (types, community, isLoaded) = state.withLock { ($0.types, $0.community, $0.isLoaded) }
         guard isLoaded else {
             // The scanner stopped part of the way through: it loads again, then goes on.
             let box = Handle(file)
-            return load(types) { [self] answer in
+            return load(types, community: community) { [self] answer in
                 if let error = answer.error { return reply(ScanReply(.failed, error: error)) }
                 send(box.file, name: name, reply: reply)
             }
@@ -94,7 +94,7 @@ nonisolated final class ScannerClient: @unchecked Sendable {
 
 nonisolated final class EngineClient: @unchecked Sendable {
     private let service = ServiceConnection(PawsIdentifiers.engine, EngineService.self)
-    private let state = OSAllocatedUnfairLock(initialState: (sources: [String: String](), isCompiled: false))
+    private let state = OSAllocatedUnfairLock(initialState: (sources: Data(), isCompiled: false))
 
     init() {
         service.lost = { [state] in state.withLock { $0.isCompiled = false } }
@@ -102,7 +102,8 @@ nonisolated final class EngineClient: @unchecked Sendable {
 
     var isCompiled: Bool { state.withLock { $0.isCompiled } }
 
-    func compile(_ sources: [String: String], reply: @escaping @Sendable (EngineCompileReply) -> Void) {
+    /// `sources` is JSON of each namespace's rules.
+    func compile(_ sources: Data, reply: @escaping @Sendable (EngineCompileReply) -> Void) {
         state.withLock { $0.sources = sources }
         service.send(EngineService.self, failure: { reply(EngineCompileReply(error: $0)) }) { engine in
             engine.compile(sources) { [state] data in
@@ -144,11 +145,21 @@ nonisolated final class EngineClient: @unchecked Sendable {
 nonisolated final class UpdaterClient: @unchecked Sendable {
     private let service = ServiceConnection(PawsIdentifiers.updater, UpdaterService.self)
 
-    func update(reply: @escaping @Sendable (UpdateReply) -> Void) {
-        service.send(UpdaterService.self, failure: { reply(UpdateReply(.failed, message: $0)) }) { updater in
-            updater.update { [service] data in
-                reply(Wire.decode(UpdateReply.self, from: data) ?? UpdateReply(.failed, message: "No answer."))
+    func communityRules(done: @escaping @Sendable () -> Void) {
+        service.send(UpdaterService.self, failure: { _ in done() }) { updater in
+            updater.communityRules { [service] in
                 service.close()
+                done()
+            }
+        }
+    }
+
+    func update(community: Bool, reply: @escaping @Sendable (UpdateReply) -> Void) {
+        service.send(UpdaterService.self, failure: { reply(UpdateReply(.failed, message: $0)) }) { updater in
+            updater.update(community: community) { [service] data in
+                // Let go before anyone hears the answer, so a check asked for in return isn't cut off with this one.
+                service.close()
+                reply(Wire.decode(UpdateReply.self, from: data) ?? UpdateReply(.failed, message: "No answer."))
             }
         }
     }

@@ -124,6 +124,14 @@ final class Protector {
                                hasFullDiskAccess: hasFullDiskAccess)
     }
 
+    /// Where files arrive or get passed on, which is where other systems' malware is looked for. It reads the browsers'
+    /// settings and the list of disks, so it's worked out off the main thread.
+    nonisolated static func arrivalPlaces(_ surroundings: Surroundings) -> ArrivalPlaces {
+        let browsers = Browsers.installed(home: surroundings.home, applications: surroundings.applications)
+        return ArrivalPlaces(home: surroundings.home, downloads: browsers.flatMap(\.downloads),
+                             disks: Volumes.attached().map(\.path))
+    }
+
     /// Looks every so often for new browsers, and for download folders changed in their settings.
     func refresh() {
         if isOn, Date().timeIntervalSince(configured) > 10 * 60 { configure() }
@@ -404,6 +412,14 @@ final class Protector {
         setup.id = Self.scanID
         setup.width = 2
         setup.browsers = browserFolders
+        if core.settings.otherSystems == .arrivals {
+            let surroundings = surroundings
+            setup.otherSystemsIn = await Task.detached(priority: .utility) { Self.arrivalPlaces(surroundings) }.value
+            guard isOn, started == generation else {
+                inUse[lane] = nil
+                return true
+            }
+        }
         setup.only = { path, info in
             if let changedSince, !ChangeQueue.changed(info, since: changedSince) { return false }
             if let disk, path == disk || path.hasPrefix(disk + "/") { return !filter.isIgnored(path) }
@@ -474,10 +490,11 @@ final class Protector {
         core.reload()
         if !outcome.moved.isEmpty { core.onNotice(.moved(outcome.moved)) }
         let new = outcome.left.filter { told.insert($0.path + "\n" + $0.name).inserted }
-        if !new.isEmpty {
-            core.onNotice(.attention(new, reason: outcome.reason))
-            core.askGuardDogToWatch(new)
+        if !new.threats.isEmpty {
+            core.onNotice(.attention(new.threats, reason: outcome.reason))
+            core.askGuardDogToWatch(new.threats)
         }
+        if !new.forOtherSystems.isEmpty { core.onNotice(.otherSystems(new.forOtherSystems.count)) }
     }
 
     /// Findings as the scan's threads report them.

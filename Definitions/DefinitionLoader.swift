@@ -8,11 +8,16 @@ import PawsWire
 /// definitions and takes a fingerprint of each, loaded or not.
 final class DefinitionLoader {
     private let keep: Set<SignatureType>
+    /// Whether the community's stalkerware list is loaded too.
+    private let community: Bool
     private var counts = [Int](repeating: 0, count: SignatureType.allCases.count)
     private var sums = [UInt64](repeating: 0, count: SignatureType.allCases.count)
     private static let order = Dictionary(uniqueKeysWithValues: SignatureType.allCases.enumerated().map { ($1, $0) })
 
-    init(keep: Set<SignatureType>) { self.keep = keep }
+    init(keep: Set<SignatureType>, community: Bool) {
+        self.keep = keep
+        self.community = community
+    }
 
     static func certificates() -> String { Bundle.main.resourcePath ?? "" }
 
@@ -48,13 +53,35 @@ final class DefinitionLoader {
             let error = load(database, from: folder, into: engine, signatures: &signatures)
             if error != CL_SUCCESS { return error }
         }
+        // The stalkerware list, sorted into types like the rest. Should it fail to load, scans do without it.
+        if community, let list = Self.hashList() { _ = cl_load(list, engine, &signatures, Self.options) }
         // Bytecode is loaded whole. Each program carries its own trigger, and ClamAV rejects the database as corrupt if
         // the filter drops one without the other.
         cl_engine_set_clcb_sigload(engine, nil, nil)
         return load("bytecode", from: folder, into: engine, signatures: &signatures)
     }
 
+    /// The stalkerware list, once it's been fetched.
+    static func hashList() -> String? {
+        PawsIdentifiers.rulesFolder().map { CommunityRules.hashDatabase(in: $0).path }
+            .flatMap { FileManager.default.fileExists(atPath: $0) ? $0 : nil }
+    }
+
+    /// What tells one stalkerware list from another, so a new one is loaded.
+    static func hashListStamp(community: Bool) -> String {
+        guard community, let list = hashList(), let attributes = try? FileManager.default.attributesOfItem(atPath: list) else { return "" }
+        return "\(attributes[.size] ?? 0)/\((attributes[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0)"
+    }
+
+    /// Of the unwanted programs, those ClamAV only knows as packed are left out: harmless programs are often packed too.
+    private static func isPacker(_ name: UnsafePointer<CChar>) -> Bool {
+        guard strncmp(name, "PUA.", 4) == 0 else { return false }
+        let parts = String(cString: name).split(separator: ".")
+        return parts.count > 2 && (parts[2] == "Packer" || parts[2] == "Packed")
+    }
+
     private func skip(_ name: UnsafePointer<CChar>, kind: UnsafePointer<CChar>) -> Bool {
+        if Self.isPacker(name) { return true }
         guard let type = SignatureType.type(ofName: name, loadedAs: kind), let index = Self.order[type] else { return false }
         counts[index] += 1
         // FNV-1a of each name, added up: the same names give the same total in any order.
@@ -71,8 +98,11 @@ final class DefinitionLoader {
     private func load(_ database: String, from folder: String, into engine: OpaquePointer,
                       signatures: inout UInt32) -> cl_error_t {
         guard let path = Self.path(of: database, in: folder) else { return CL_EOPEN }
-        return cl_load(path, engine, &signatures, UInt32(CL_DB_PHISHING | CL_DB_PHISHING_URLS | CL_DB_BYTECODE))
+        return cl_load(path, engine, &signatures, Self.options)
     }
+
+    /// Potentially unwanted programs too: what they match is reported, not moved.
+    private static let options = UInt32(CL_DB_PHISHING | CL_DB_PHISHING_URLS | CL_DB_BYTECODE | CL_DB_PUA)
 
     /// An update applied as a patch leaves a .cld in place of the .cvd.
     static func path(of database: String, in folder: String) -> String? {

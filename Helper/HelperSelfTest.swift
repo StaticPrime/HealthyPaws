@@ -72,11 +72,22 @@ enum HelperSelfTest {
         let core = try HelperCore(folder: folder.appendingPathComponent("records", isDirectory: true))
         print("Updating the definitions…")
         var start = Date()
+        // What an earlier run or the installed HealthyPaws fetched of the community rules may still be there.
+        let held = communityFetched
         await withCheckedContinuation { done in core.updateDefinitions { done.resume() } }
         let definitions = core.saved.definitions
         check(definitions.isReady, "definitions \(definitions.versions.map { "daily \($0.daily), main \($0.main)" } ?? "missing") "
               + "in \(Words.duration(-start.timeIntervalSinceNow))\(definitions.error.map { ": \($0)" } ?? "")")
         guard definitions.isReady else { return }
+        // Community rules are an extra: off at first, with nothing of theirs fetched or counted until they're turned on.
+        check(!core.settings.usesCommunityRules && definitions.communityRules == nil && communityFetched == held,
+              "no community rules unless they're turned on")
+        let asked = core.saved.definitions.lastChecked
+        await turnOnCommunityRules(core)
+        check((core.saved.definitions.communityRules ?? 0) > 100,
+              "turned on, they're fetched (\(core.saved.definitions.communityRules ?? 0))")
+        await withCheckedContinuation { done in core.updateDefinitions { done.resume() } }
+        check(core.saved.definitions.lastChecked == asked, "and the definitions aren't asked for twice in a day")
 
         print("Scanning…")
         start = Date()
@@ -139,15 +150,28 @@ enum HelperSelfTest {
 
         // Records of its own: the files above have since been allowed, which protection rightly leaves alone.
         let fresh = try HelperCore(folder: folder.appendingPathComponent("records/protection", isDirectory: true))
-        await withCheckedContinuation { done in fresh.updateDefinitions { done.resume() } }
+        await turnOnCommunityRules(fresh)
         try await protection(folder, core: fresh, eicar: eicar, marked: marked)
 
         let linked = try HelperCore(folder: folder.appendingPathComponent("records/link", isDirectory: true))
-        await withCheckedContinuation { done in linked.updateDefinitions { done.resume() } }
+        await turnOnCommunityRules(linked)
         try await link(folder, core: linked, eicar: eicar, marked: marked)
 
         core.scanner.close()
         core.engine.close()
+    }
+
+    /// When the community rules were last downloaded.
+    private static var communityFetched: Date? {
+        PawsIdentifiers.rulesFolder().map(CommunityRules.summary)?.updated
+    }
+
+    /// Turns the community rules on, and waits for them to arrive.
+    private static func turnOnCommunityRules(_ core: HelperCore) async {
+        var settings = core.settings
+        settings.usesCommunityRules = true
+        core.change(settings)
+        await withCheckedContinuation { done in core.updateDefinitions { done.resume() } }
     }
 
     // MARK: What other apps ask
@@ -213,6 +237,38 @@ enum HelperSelfTest {
         check(files.fileExists(atPath: program.path), "and left where it is, for the person to decide")
         let nothing = await core.linkReport(ReportRequest(path: area.path + "/nothing", evidence: [], caller: .tool))
         check(nothing.result == .failed, "a program that isn't there is said so")
+
+        print("Malware for another system…")
+        let windows = area.appendingPathComponent("setup.exe")
+        try write(windows, windowsSample)
+        let foreign = try await scan(windows)
+        check(foreign.result == .suspicious && foreign.threats.first?.system == "windows",
+              "PMail is told it's for Windows (\(foreign.result.rawValue) \(foreign.threats.first?.system ?? "no system"))")
+        let marked = await core.linkMarkSafe(try FileHandle(forReadingFrom: windows),
+                                             MarkSafeRequest(name: "setup.exe", threat: "Test", caller: .pMail))
+        check(marked.error == nil, "and can say it's safe \(marked.error ?? "")")
+        check(try await scan(windows).result == .clean, "after which it isn't flagged")
+        let store = core.store
+        try store.removeAllowed(ids: try store.allowed().map(\.id))
+        check(try await scan(windows).result == .suspicious, "until that's undone")
+        for finding in try store.openFindings() { var old = finding; old.state = .gone; try store.update(old) }
+        core.reload()
+        _ = core.startScan(ScanRequest(kind: .files, paths: [windows.path], deep: true))
+        let chosen = try await finished(core)
+        check(chosen.threats == 0 && chosen.otherSystems == 1,
+              "a scan counts it apart from threats (\(chosen.threats), \(chosen.otherSystems ?? 0))")
+        let listed = core.openFindings.first
+        check(listed?.system == .windows && listed.map(AutomaticMoves.isCertain) == false && core.openFindings.threats.isEmpty,
+              "and lists it as nothing that moves by itself")
+        let fetched = communityFetched
+        var settings = core.settings
+        settings.usesCommunityRules = false
+        core.change(settings)
+        check(core.saved.definitions.communityRules == nil, "community rules turned off aren't counted")
+        check(try await scan(windows).result == .clean, "and nothing is checked by them")
+        await turnOnCommunityRules(core)
+        check(communityFetched == fetched && core.saved.definitions.communityRules != nil,
+              "turned on again within the day, nothing is downloaded")
         core.scanner.close()
         core.engine.close()
     }
@@ -249,6 +305,9 @@ enum HelperSelfTest {
         bytes += little(0xf4fa6f45970d41d8, 8) + little(1, 4) + little(0, 4) + little(UInt64(headers.count), 8)
         return Data(bytes)
     }
+
+    /// The start of a Windows program, and the marker the debug build's Windows rule looks for.
+    private static let windowsSample = "MZ\u{90}\u{0}\u{3}\u{0}\u{0}\u{0}\u{4}\u{0} HEALTHYPAWS-HARMLESS-WINDOWS-MARKER\n"
 
     /// Drops files into a pretend home folder, and sees what automatic protection does with them.
     private static func protection(_ folder: URL, core: HelperCore, eicar: String, marked: String) async throws {
@@ -313,6 +372,29 @@ enum HelperSelfTest {
         try files.moveItem(atPath: path("home/Downloads/tool.sh.crdownload"), toPath: path("home/Downloads/tool.sh"))
         try await goes("home/Downloads/tool.sh", "and checked once it has its name")
 
+        // Another system's malware: listed where files arrive, never moved, and not looked for elsewhere.
+        var settings = core.settings
+        settings.protectionIsDeep = true
+        core.change(settings)
+        try await Task.sleep(for: .seconds(2))
+        try write("home/Downloads/setup.exe", windowsSample)
+        let arrived = path("home/Downloads/setup.exe")
+        check(try await until(60) { core.openFindings.contains { $0.path == arrived } },
+              "a Windows file that arrives is listed")
+        check(exists("home/Downloads/setup.exe") && core.openFindings.first { $0.path == arrived }?.system == .windows,
+              "and left where it is")
+        try write("home/Elsewhere/tool.exe", windowsSample)
+        chmod(path("home/Elsewhere/tool.exe"), 0o755)
+        try await Task.sleep(for: .seconds(5))
+        check(!core.openFindings.contains { $0.path == path("home/Elsewhere/tool.exe") },
+              "one outside the places files arrive isn't looked at for that")
+        try files.removeItem(atPath: arrived)
+        try files.removeItem(atPath: path("home/Elsewhere/tool.exe"))
+        core.reload()
+        settings.protectionIsDeep = false
+        core.change(settings)
+        try await Task.sleep(for: .seconds(2))
+
         try write("home/Projects/run.sh", marked)
         try write("home/Elsewhere/plain.sh", marked)
         try write("home/Downloads/mysite.app/index.sh", marked)
@@ -366,7 +448,7 @@ enum HelperSelfTest {
         try await Task.sleep(for: .seconds(4))
         check(exists("home/Downloads/eicar.com") && core.openFindings.isEmpty, "and not taken straight back")
 
-        var settings = core.settings
+        settings = core.settings
         settings.protectsAutomatically = false
         core.change(settings)
         check(!core.protection.isOn, "turned off, it stops")

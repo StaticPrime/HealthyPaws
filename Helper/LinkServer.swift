@@ -77,6 +77,14 @@ final class LinkServer: NSObject, NSXPCListenerDelegate {
             Task { @MainActor [core] in reply(PuggleLink.encode(await core.linkMove(request.id))) }
         }
 
+        func markSafe(_ file: FileHandle, request: Data, reply: @escaping @Sendable (Data) -> Void) {
+            guard let request = PuggleLink.decode(MarkSafeRequest.self, from: request) else {
+                return reply(PuggleLink.encode(LinkAnswer(error: Self.notUnderstood)))
+            }
+            let passed = Passed(file)
+            Task { @MainActor [core] in reply(PuggleLink.encode(await core.linkMarkSafe(passed.file, request))) }
+        }
+
         private static let notUnderstood = "HealthyPaws didn’t understand that. Update HealthyPaws."
 
         private func refuse(_ reply: @Sendable (Data) -> Void) {

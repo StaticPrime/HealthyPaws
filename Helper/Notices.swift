@@ -8,6 +8,8 @@ import UserNotifications
 nonisolated enum Notice: Sendable {
     /// A scan found some.
     case threats(Int)
+    /// This many files hold other systems' malware, which waits to be decided about without any fuss.
+    case otherSystems(Int)
     /// Automatic protection moved these to the Dog House.
     case moved([DogHouseItem])
     /// It found something and left it where it is.
@@ -65,6 +67,11 @@ final class Notices: NSObject, UNUserNotificationCenterDelegate {
         case let .threats(count):
             post("threats", count == 1 ? "HealthyPaws found a threat" : "HealthyPaws found \(count) threats",
                  "Open HealthyPaws to move what was found to the Dog House.", category: "attention")
+        case let .otherSystems(count):
+            post("other-systems",
+                 count == 1 ? "A file holds malware for another system" : "\(count) files hold malware for other systems",
+                 "It won’t harm this Mac, so nothing was moved. Open HealthyPaws to decide what to do.",
+                 category: "attention", quiet: true)
         case let .moved(items):
             guard let first = items.first else { return }
             let title = items.count == 1 ? "\(first.fileName) is in the Dog House"
@@ -124,11 +131,12 @@ final class Notices: NSObject, UNUserNotificationCenterDelegate {
         }
     }
 
-    private func post(_ id: String, _ title: String, _ body: String, category: String, info: [String: Any] = [:]) {
+    private func post(_ id: String, _ title: String, _ body: String, category: String, quiet: Bool = false,
+                      info: [String: Any] = [:]) {
         let content = UNMutableNotificationContent()
         content.title = title
         content.body = body
-        content.sound = .default
+        content.sound = quiet ? nil : .default
         content.categoryIdentifier = category
         content.userInfo = info
         center.add(UNNotificationRequest(identifier: id, content: content, trigger: nil))

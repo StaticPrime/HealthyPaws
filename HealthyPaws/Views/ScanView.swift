@@ -192,6 +192,7 @@ private struct LiveScanView: View {
                     count("Checked", scan.checked.formatted())
                     count("Unchanged", scan.unchanged.formatted())
                     count("Threats", scan.threats.formatted(), colour: scan.threats > 0 ? Theme.alarm : Theme.textPrimary)
+                    if let others = scan.otherSystems, others > 0 { count("Other systems", others.formatted()) }
                     count("Time", Words.duration(scan.elapsed))
                 }
                 steps
@@ -203,13 +204,18 @@ private struct LiveScanView: View {
         }
     }
 
+    private var found: String {
+        let threats = model.openFindings.threats.count
+        return threats > 0 ? Health.threats(threats).headline : "Nothing so far can harm your Mac"
+    }
+
     /// The scan in a few lines, above what it has found so far.
     private var summary: some View {
         HStack(spacing: 16) {
             SniffingPup(current: scan.current, isSniffing: isSniffing, width: 112)
             ScanRing(fraction: scan.fraction, paused: scan.pause != nil, secondsLeft: scan.secondsLeft, isSmall: true)
             VStack(alignment: .leading, spacing: 4) {
-                Text(Health.threats(model.openFindings.count).headline).font(.title3.bold())
+                Text(found).font(.title3.bold())
                 Text(doing)
                     .foregroundStyle(Theme.textSecondary)
                     .lineLimit(1)

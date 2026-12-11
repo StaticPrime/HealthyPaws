@@ -18,4 +18,9 @@ public enum PawsIdentifiers {
         FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroup)?
             .appendingPathComponent("Definitions", isDirectory: true)
     }
+
+    /// The community rules, beside the definitions.
+    public static func rulesFolder() -> URL? {
+        definitionsFolder()?.deletingLastPathComponent().appendingPathComponent("Rules", isDirectory: true)
+    }
 }

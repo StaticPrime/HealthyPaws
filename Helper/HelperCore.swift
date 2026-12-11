@@ -17,6 +17,8 @@ final class HelperCore {
         /// How many files the last finished scan of each kind went through.
         var expectedFiles: [String: Int] = [:]
         var nextDefinitionsCheck: Date?
+        /// When the community rules were last asked for, whether or not they came.
+        var communityAskedAt: Date?
         // Added since the first version, so optional: records without them are still read.
         var firstRun: Date?
         var reminders: ReminderClock?
@@ -79,7 +81,8 @@ final class HelperCore {
     /// The scan being got ready or run, and whether Pause was asked for before it could start.
     @ObservationIgnored var preparing: ScanRequest?
     @ObservationIgnored var pausedEarly = false
-    @ObservationIgnored var rulesVersion: String?
+    /// What the rule engine was last given.
+    @ObservationIgnored var rulesLoaded: String?
     @ObservationIgnored var closing: Task<Void, Never>?
     @ObservationIgnored var engines: Loaded?
     @ObservationIgnored var protector: Protector?
@@ -195,10 +198,10 @@ final class HelperCore {
     // MARK: Ticking over
 
     func start() {
+        countCommunityRules()
         refreshRules()
-        if saved.definitions.versions == nil || (saved.definitions.lastChecked ?? .distantPast) < Date() - 60 * 60 {
-            updateDefinitions()
-        }
+        // With nothing to check files against, that can't wait. What's merely due is left to `tick`.
+        if saved.definitions.versions == nil { updateDefinitions() }
         let timer = Timer(timeInterval: 60, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.tick() }
         }
@@ -223,6 +226,7 @@ final class HelperCore {
     private func tick() {
         refreshAccess()
         if Date() >= (saved.nextDefinitionsCheck ?? .distantPast) { updateDefinitions() }
+        retryCommunityRules()
         if Date().timeIntervalSince(lastEmptied) > 24 * 60 * 60 {
             lastEmptied = Date()
             let days = settings.emptiesDogHouseAfterDays
@@ -239,7 +243,7 @@ final class HelperCore {
     }
 
     private func woke() {
-        if (saved.definitions.lastChecked ?? .distantPast) < Date() - 60 * 60 { updateDefinitions() }
+        if Date() >= (saved.nextDefinitionsCheck ?? .distantPast) { updateDefinitions() }
         runSchedules()
     }
 
@@ -266,27 +270,72 @@ final class HelperCore {
         }
     }
 
-    /// Checks for new virus definitions, unless a check is running already.
+    /// Checks for new virus definitions, and with them the community rules for whoever has turned those on: once a day at
+    /// most, whoever asks, and not while a check is running already.
     func updateDefinitions(done: (@MainActor () -> Void)? = nil) {
         if let done { updateWaiters.append(done) }
         guard !saved.definitions.isUpdating else { return }
+        guard !saved.definitions.isFresh() else { return answerWaiters() }
         saved.definitions.isUpdating = true
         changed()
-        updater.update { [weak self] reply in
-            Task { @MainActor in self?.finishUpdate(reply) }
+        let community = settings.usesCommunityRules
+        if community { saved.communityAskedAt = Date() }
+        updater.update(community: community) { [weak self] reply in
+            Task { @MainActor in self?.finishUpdate(reply, askedForCommunity: community) }
         }
     }
 
     @ObservationIgnored private var updateWaiters: [@MainActor () -> Void] = []
 
-    private func finishUpdate(_ reply: UpdateReply) {
+    private func answerWaiters() {
+        let waiting = updateWaiters
+        updateWaiters = []
+        waiting.forEach { $0() }
+    }
+
+    /// The community rules alone, for when they're turned on and the definitions aren't due. The updater fetches each
+    /// once a day at most.
+    private func updateCommunityRules() {
+        guard !saved.definitions.isUpdating else { return }
+        saved.definitions.isUpdating = true
+        saved.communityAskedAt = Date()
+        changed()
+        updater.communityRules { [weak self] in
+            Task { @MainActor in
+                guard let self else { return }
+                self.saved.definitions.isUpdating = false
+                self.countCommunityRules()
+                self.save()
+                self.changed()
+                self.answerWaiters()
+            }
+        }
+    }
+
+    /// While any of the community rules are more than a day old, they're tried again every few hours.
+    private func retryCommunityRules() {
+        guard settings.usesCommunityRules,
+              Date().timeIntervalSince(saved.communityAskedAt ?? .distantPast) >= DefinitionsStatus.retryEvery,
+              PawsIdentifiers.rulesFolder().map({ CommunityRules.isDue(in: $0) }) == true else { return }
+        updateCommunityRules()
+    }
+
+    /// What's said of the community rules: what's on this Mac of them, while they're on.
+    private func countCommunityRules() {
+        let held = settings.usesCommunityRules ? PawsIdentifiers.rulesFolder().map(CommunityRules.summary) : nil
+        saved.definitions.communityRules = (held?.total ?? 0) > 0 ? held?.total : nil
+        saved.definitions.communityUpdated = held?.updated
+    }
+
+    private func finishUpdate(_ reply: UpdateReply, askedForCommunity: Bool) {
         var status = saved.definitions
         status.isUpdating = false
         status.lastChecked = Date()
         status.error = nil
         if let versions = reply.versions { status.versions = versions }
-        // Every few hours, at a slightly different moment on each Mac.
-        var wait: TimeInterval = 4 * 60 * 60 + .random(in: 0 ... 30 * 60)
+        // Once a day. A check that fails leaves them old, so it's tried again every few hours, each Mac at a slightly
+        // different moment; with nothing at all to check files against, much sooner.
+        var wait = DefinitionsStatus.checkEvery
         switch reply.outcome {
         case .updated:
             status.lastSucceeded = Date()
@@ -300,19 +349,20 @@ final class HelperCore {
             status.lastUpdated = status.lastUpdated ?? Date()
         case .failed:
             status.error = reply.message ?? "The update failed."
-            wait = status.versions == nil ? 10 * 60 : 60 * 60
+            wait = status.versions == nil ? 10 * 60 : DefinitionsStatus.retryEvery + .random(in: 0 ... 30 * 60)
         case .slowDown:
             status.error = "The definitions’ server asked HealthyPaws to wait. It tries again tomorrow."
             wait = 24 * 60 * 60
         }
         saved.definitions = status
         saved.nextDefinitionsCheck = Date() + wait
+        countCommunityRules()
         save()
         changed()
-        let waiting = updateWaiters
-        updateWaiters = []
-        waiting.forEach { $0() }
         onDefinitionsChecked()
+        // Turned on while this check was on its way, so it didn't ask for them. Whoever waits, waits for those too.
+        if settings.usesCommunityRules && !askedForCommunity { return updateCommunityRules() }
+        answerWaiters()
     }
 
     // MARK: Settings
@@ -322,6 +372,14 @@ final class HelperCore {
         let old = settings
         settings = new
         write(new, to: "Settings.json")
+        if new.usesCommunityRules != old.usesCommunityRules {
+            // What's on the Mac already is used at once. A check that's due brings the rest with it.
+            countCommunityRules()
+            save()
+            if new.usesCommunityRules {
+                saved.definitions.isFresh() ? updateCommunityRules() : updateDefinitions()
+            }
+        }
         markSchedules(was: old)
         // How often a scan is wanted changes what's due.
         remind(telling: false)

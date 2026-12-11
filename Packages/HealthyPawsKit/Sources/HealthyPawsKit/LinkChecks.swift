@@ -33,15 +33,22 @@ public enum LinkChecks {
     }
 
     /// Which of the definition types a threat belongs to.
-    public static func type(of name: String, source: DetectionSource) -> SignatureType {
+    public static func type(of name: String, source: DetectionSource, system: OtherSystem? = nil) -> SignatureType {
         // ClamAV's own checks of an email's links aren't definitions, so their names start with no platform.
         if name.hasPrefix("Heuristics.Phishing.") { return .email }
-        return source == .appleRules ? .mac : SignatureType.type(of: name) ?? .other
+        if let system { return system.type }
+        return switch source {
+        case .appleRules: .mac
+        case .definitions: SignatureType.type(of: name) ?? .other
+        case .communityRules: .mac
+        }
     }
 
-    public static func threat(name: String, source: DetectionSource, severity: Severity, path: String? = nil) -> LinkThreat {
-        LinkThreat(name: name, type: type(of: name, source: source).rawValue, isCertain: severity == .threat,
-                   reason: Threats.summary(name: name, source: source), path: path)
+    public static func threat(name: String, source: DetectionSource, severity: Severity, system: OtherSystem? = nil,
+                              path: String? = nil) -> LinkThreat {
+        LinkThreat(name: name, type: type(of: name, source: source, system: system).rawValue,
+                   isCertain: severity == .threat, reason: Threats.summary(name: name, source: source), path: path,
+                   system: system?.rawValue)
     }
 
     public static func result(of threats: [LinkThreat]) -> LinkVerdict.Result {

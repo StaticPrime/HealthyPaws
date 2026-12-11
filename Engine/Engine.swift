@@ -3,8 +3,8 @@ import HealthyPawsKit
 import PawsWire
 import os
 
-/// The rule engine: Apple's malware rules, run by YARA-X's interpreter. It's sandboxed with no files and no network:
-/// the rules come to it as text, and the files already open.
+/// The rule engine: Apple's malware rules and the community's, run by YARA-X's interpreter. It's sandboxed with no
+/// files and no network: the rules come to it as text, and the files already open.
 final class Engine: NSObject, EngineService, @unchecked Sendable {
     /// What one rule matched in the scan under way.
     private final class Matches {
@@ -34,28 +34,47 @@ final class Engine: NSObject, EngineService, @unchecked Sendable {
     private let current = OSAllocatedUnfairLock<RuleSet?>(uncheckedState: nil)
     private let scanning = DispatchQueue(label: "scan", qos: .utility, attributes: .concurrent)
 
-    func compile(_ sources: [String: String], reply: @escaping @Sendable (Data) -> Void) {
+    func compile(_ sources: Data, reply: @escaping @Sendable (Data) -> Void) {
         var compiler: OpaquePointer?
-        guard yrx_compiler_create(0, &compiler) == YRX_SUCCESS, let compiler else {
+        guard let sources = Wire.decode([String: [String]].self, from: sources),
+              yrx_compiler_create(UInt32(YRX_RELAXED_RE_SYNTAX), &compiler) == YRX_SUCCESS, let compiler else {
             return reply(Wire.encode(EngineCompileReply(error: "The rule compiler couldn’t start.")))
         }
         defer { yrx_compiler_destroy(compiler) }
+        var failed = 0
         var failures: [String] = []
-        // Each of Apple's files has its own namespace: both define a rule of the same name.
-        for (name, source) in sources.sorted(by: { $0.key < $1.key }) {
-            guard yrx_compiler_new_namespace(compiler, name) == YRX_SUCCESS,
-                  yrx_compiler_add_source_with_origin(compiler, source, name) == YRX_SUCCESS else {
-                failures.append("\(name): \(yrx_last_error().map { String(cString: $0) } ?? "didn’t compile")")
-                continue
+        // Each file has its own namespace: rules from different places may share a name.
+        for (space, chunks) in sources.sorted(by: { $0.key < $1.key }) {
+            let opened = yrx_compiler_new_namespace(compiler, space) == YRX_SUCCESS
+            for source in chunks where !opened || yrx_compiler_add_source_with_origin(compiler, source, space) != YRX_SUCCESS {
+                failed += 1
+                if failures.count < 5 {
+                    failures.append("\(space): \(yrx_last_error().map { String(cString: $0).prefix(200) } ?? "didn’t compile")")
+                }
             }
         }
         guard let rules = yrx_compiler_build(compiler) else {
             return reply(Wire.encode(EngineCompileReply(error: "The rules didn’t compile.")))
         }
         let count = Int(yrx_rules_count(rules))
+        var community = 0
+        _ = withUnsafeMutablePointer(to: &community) { community in
+            yrx_rules_iter(rules, { rule, context in
+                guard let rule, let context, Engine.space(of: rule).hasPrefix(CommunityRules.space) else { return }
+                context.assumingMemoryBound(to: Int.self).pointee += 1
+            }, community)
+        }
         let set = RuleSet(rules)
         current.withLockUnchecked { $0 = count > 0 ? set : nil }
-        reply(Wire.encode(EngineCompileReply(rules: count, error: failures.isEmpty ? nil : failures.joined(separator: "\n"))))
+        let error = failed == 0 ? nil : "\(failed) didn’t compile, among them:\n" + failures.joined(separator: "\n")
+        reply(Wire.encode(EngineCompileReply(rules: count, community: community, error: error)))
+    }
+
+    private static func space(of rule: OpaquePointer) -> String {
+        var space: UnsafePointer<UInt8>?
+        var length = 0
+        guard yrx_rule_namespace(rule, &space, &length) == YRX_SUCCESS, let space else { return "" }
+        return String(decoding: UnsafeBufferPointer(start: space, count: length), as: UTF8.self)
     }
 
     private struct SendableHandle: @unchecked Sendable {
@@ -80,13 +99,19 @@ final class Engine: NSObject, EngineService, @unchecked Sendable {
             var length = 0
             guard yrx_rule_identifier(rule, &identifier, &length) == YRX_SUCCESS, let identifier else { return }
             var match = EngineScanReply.Match(
-                rule: String(decoding: UnsafeBufferPointer(start: identifier, count: length), as: UTF8.self))
+                rule: String(decoding: UnsafeBufferPointer(start: identifier, count: length), as: UTF8.self),
+                space: Engine.space(of: rule))
             _ = withUnsafeMutablePointer(to: &match) { match in
                 yrx_rule_iter_metadata(rule, { metadata, context in
                     guard let metadata, let context, metadata.pointee.value_type == YRX_STRING,
-                          String(cString: metadata.pointee.identifier) == "description",
                           let text = metadata.pointee.value.string else { return }
-                    context.assumingMemoryBound(to: EngineScanReply.Match.self).pointee.description = String(cString: text)
+                    let match = context.assumingMemoryBound(to: EngineScanReply.Match.self)
+                    switch String(cString: metadata.pointee.identifier) {
+                    case "description": match.pointee.description = String(cString: text)
+                    case "author": match.pointee.author = String(cString: text)
+                    case "threat_name": match.pointee.title = String(cString: text)
+                    default: break
+                    }
                 }, match)
             }
             Unmanaged<Matches>.fromOpaque(context).takeUnretainedValue().found.append(match)
@@ -106,7 +131,13 @@ final class Engine: NSObject, EngineService, @unchecked Sendable {
         guard let scanner = scanner(for: set) else { return EngineScanReply(error: "The rule scanner couldn’t start.") }
         scanner.matches.found = []
         let result = yrx_scanner_scan(scanner.pointer, bytes.assumingMemoryBound(to: UInt8.self), size)
-        let matches = scanner.matches.found
+        // A community rule for another platform's files says nothing about this one, and a few say nothing at all.
+        let head = Array(UnsafeRawBufferPointer(start: bytes, count: min(size, 8)))
+        let types = CommunityRules.types(forFileStarting: head)
+        let matches = scanner.matches.found.filter { match in
+            guard match.isCommunity, let space = match.space else { return true }
+            return CommunityRules.mayReport(match.rule, space: space, onFilesOf: types)
+        }
         set.idle.withLockUnchecked { $0.append(scanner) }
         guard result == YRX_SUCCESS else { return EngineScanReply(error: "The rules couldn’t check the file.") }
         return EngineScanReply(matches: matches)
@@ -116,12 +147,21 @@ final class Engine: NSObject, EngineService, @unchecked Sendable {
 /// Hands the engine to the Helper that opens it.
 final class ServiceListener: NSObject, NSXPCListenerDelegate {
     private let engine = Engine()
+    /// How many connections the Helper holds.
+    private let held = OSAllocatedUnfairLock(initialState: 0)
 
     func listener(_ listener: NSXPCListener, shouldAcceptNewConnection connection: NSXPCConnection) -> Bool {
         connection.exportedInterface = NSXPCInterface(with: EngineService.self)
         connection.exportedObject = engine
-        // Gone soon after the Helper lets go, so its memory goes back to the Mac.
-        connection.invalidationHandler = { DispatchQueue.global().asyncAfter(deadline: .now() + 2) { exit(0) } }
+        // Gone soon after the Helper lets go, so its memory goes back to the Mac. Not if it has come back in the meantime:
+        // leaving then would cut off what it has just asked for.
+        held.withLock { $0 += 1 }
+        connection.invalidationHandler = { [held] in
+            held.withLock { $0 -= 1 }
+            DispatchQueue.global().asyncAfter(deadline: .now() + 2) {
+                if held.withLock({ $0 == 0 }) { exit(0) }
+            }
+        }
         connection.resume()
         return true
     }

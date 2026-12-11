@@ -64,6 +64,9 @@ extension HelperCore {
         let settings = settings
         let (surroundings, own, access) = (surroundings, ownFolders, hasFullDiskAccess)
         let reach = ScanPlan.reach(of: request, settings: settings)
+        // Other systems' malware is looked for where files arrive, unless the whole Mac is asked for.
+        let arrivals: ArrivalPlaces? = settings.looksOnlyAtArrivals(request)
+            ? await Task.detached(priority: .utility) { Protector.arrivalPlaces(surroundings) }.value : nil
         let plan = await Task.detached(priority: .utility) {
             let whole = reach == .wholeMac || reach == .highRisk
             // The self-test's pretend Mac has no startup items or programs of its own, and only its own folder.
@@ -119,6 +122,7 @@ extension HelperCore {
                                   keys: loaded.keys, expectedFiles: expected)
         setup.id = id
         setup.browsers = protector?.browserFolders ?? []
+        setup.otherSystemsIn = arrivals
         let store = store
         let new = ScanRun(setup: setup, checker: Engines(scanner: scanner, engine: engine), cache: cache,
                           isAllowed: { (try? store.isAllowed(hash: $0)) ?? false },
@@ -180,8 +184,12 @@ extension HelperCore {
         // The paw's colour catches up at once.
         remind(telling: false)
         // Only what's still waiting: some may have been dealt with while the scan went on.
-        let waiting = openFindings.filter { $0.scanID == record.id }.count
-        if waiting > 0 { onNotice(.threats(waiting)) }
+        let waiting = openFindings.filter { $0.scanID == record.id }
+        if !waiting.threats.isEmpty {
+            onNotice(.threats(waiting.threats.count))
+        } else if !waiting.isEmpty {
+            onNotice(.otherSystems(waiting.count))
+        }
         protector?.scanEnded()
         unloadLater()
         // The health checks are part of every System Scan, and so of a Deep Scan.

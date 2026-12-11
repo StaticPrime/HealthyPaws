@@ -35,7 +35,9 @@ public enum Health: Equatable, Sendable {
     }
 
     public static func of(_ snapshot: HelperSnapshot, now: Date = Date()) -> Health {
-        if !snapshot.openFindings.isEmpty { return .threats(snapshot.openFindings.count) }
+        // Other systems' malware can't harm this Mac, so it doesn't change how the Mac stands.
+        let threats = snapshot.openFindings.threats.count
+        if threats > 0 { return .threats(threats) }
         if let scan = snapshot.scan { return .scanning(scan.kind) }
         if !snapshot.definitions.isReady { return .needsDefinitions }
         if !snapshot.hasFullDiskAccess { return .needsFullDiskAccess }

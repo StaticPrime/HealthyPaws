@@ -13,6 +13,7 @@ extension HelperCore {
         var name: String
         var source: DetectionSource
         var severity: Severity
+        var system: OtherSystem?
     }
 
     /// What findings from a report are recorded under: there's no scan in History for each.
@@ -145,10 +146,36 @@ extension HelperCore {
             var finding = Finding(scanID: scanID, path: found.path, name: found.name, source: found.source,
                                   severity: found.severity, state: .quarantined, date: Date(), size: size)
             finding.hash = found.hash
+            finding.system = found.system
             _ = try? store.record(finding)
             return nil
         }.value
         if problem == nil { linkFound[id] = nil }
+        reload()
+        return LinkAnswer(error: problem)
+    }
+
+    /// Remembers a file as fine, because the person said so in another app.
+    func linkMarkSafe(_ file: FileHandle, _ request: MarkSafeRequest) async -> LinkAnswer {
+        if let why = refusal(for: request.caller) { return LinkAnswer(error: why) }
+        heard(from: request.caller)
+        let name = String((request.name as NSString).lastPathComponent.prefix(255))
+        let threat = String(request.threat.filter { !$0.isNewline }.prefix(200))
+        let store = store
+        let problem = await Task.detached(priority: .userInitiated) { () -> String? in
+            guard let hash = FileHash.of(descriptor: file.fileDescriptor) else { return "HealthyPaws couldn’t read it." }
+            do {
+                try store.allow(path: name, hash: hash, name: threat, date: Date())
+            } catch {
+                return error.localizedDescription
+            }
+            // The same file waiting to be decided about is settled too.
+            for var finding in (try? store.openFindings()) ?? [] where finding.hash == hash {
+                finding.state = .allowed
+                try? store.update(finding)
+            }
+            return nil
+        }.value
         reload()
         return LinkAnswer(error: problem)
     }
@@ -219,7 +246,8 @@ extension HelperCore {
                 engines.checkRules(file) { done.resume(returning: $0) }
             }
             var verdict = LinkVerdict(result: .clean, checked: 1)
-            guard let found = ScanRun.detection(definitions: definitions, rules: rules) else {
+            let kind = ScanRun.kind(of: file.fileDescriptor, path: name)
+            guard let found = ScanRun.detection(definitions: definitions, rules: rules, kind: kind) else {
                 if definitions.verdict == .failed || rules.error != nil {
                     return failed(definitions.error ?? rules.error ?? "The file couldn’t be checked.")
                 }
@@ -227,12 +255,13 @@ extension HelperCore {
             }
             let hash = await Task.detached { FileHash.of(descriptor: file.fileDescriptor) }.value
             if let hash, (try? store.isAllowed(hash: hash)) == true { return verdict }
-            verdict.threats = [LinkChecks.threat(name: found.name, source: found.source, severity: found.severity)]
+            verdict.threats = [LinkChecks.threat(name: found.name, source: found.source, severity: found.severity,
+                                                 system: found.system)]
             verdict.result = LinkChecks.result(of: verdict.threats)
             // It can be moved only if it's on disk where it says it is.
             if let hash, let path = Self.path(of: file), FileHash.of(path: path) == hash {
                 remember(LinkFound(caller: caller, path: path, hash: hash, name: found.name, source: found.source,
-                                   severity: found.severity), as: verdict.id)
+                                   severity: found.severity, system: found.system), as: verdict.id)
                 verdict.canMove = true
             }
             return verdict
@@ -286,7 +315,7 @@ extension HelperCore {
     /// Says what a report came to: to the person, if something was found, and to whoever asked.
     private func tell(of findings: [Finding], evidence: String?, _ record: ScanRecord) -> LinkVerdict {
         let threats = findings.map {
-            LinkChecks.threat(name: $0.name, source: $0.source, severity: $0.severity, path: $0.path)
+            LinkChecks.threat(name: $0.name, source: $0.source, severity: $0.severity, system: $0.system, path: $0.path)
         }
         var verdict = LinkVerdict(result: LinkChecks.result(of: threats), threats: threats,
                                   checked: record.checked + record.unchanged)
@@ -295,12 +324,17 @@ extension HelperCore {
             verdict.error = record.unreadable > 0 ? "HealthyPaws couldn’t read it."
                 : "There was nothing there for HealthyPaws to check."
         }
-        guard let first = findings.first(where: AutomaticMoves.isCertain) ?? findings.first else { return verdict }
+        guard !findings.isEmpty else { return verdict }
         reload()
         remind(telling: false)
+        let harmful = findings.threats
+        guard let first = harmful.first(where: AutomaticMoves.isCertain) ?? harmful.first else {
+            onNotice(.otherSystems(findings.count))
+            return verdict
+        }
         let reason = [Threats.summary(name: first.name, source: first.source), evidence].compactMap { $0 }
-        onNotice(.attention(findings, reason: reason.joined(separator: " ")))
-        askGuardDogToWatch(findings)
+        onNotice(.attention(harmful, reason: reason.joined(separator: " ")))
+        askGuardDogToWatch(harmful)
         return verdict
     }
 

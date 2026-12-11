@@ -16,7 +16,7 @@ let package = Package(
         .library(name: "PuggleUpdate", targets: ["PuggleUpdate"]),
     ],
     targets: [
-        .target(name: "PawsWire"),
+        .target(name: "PawsWire", linkerSettings: [.linkedLibrary("z")]),
         .target(name: "HealthyPawsKit", dependencies: ["PawsWire", "PuggleLink", "PuggleUpdate"]),
         .target(name: "PuggleLink"),
         .target(name: "PuggleUpdate"),

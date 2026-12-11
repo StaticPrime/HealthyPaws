@@ -109,6 +109,8 @@ enum Snapshots {
                                                        "web": 15868, "mobile": 14338, "email": 2261, "media": 850, "other": 2228],
                                               appleVersion: "5377", appleRules: 591, lastChecked: now - 3000, lastUpdated: now - 40000)
         ready.definitions.lastSucceeded = now - 3000
+        ready.definitions.communityRules = 12_564
+        ready.definitions.communityUpdated = now - 40000
         ready.lastSystemScan = now - 4000
         ready.lastFullScan = now - 3 * 86400
         ready.dogHouseCount = 3
@@ -154,6 +156,20 @@ enum Snapshots {
         ]
         found.result = ScanRecord(id: scan, kind: .system, deep: false, startedAt: now - 372, finishedAt: now, outcome: .completed,
                                   checked: 48_211, unchanged: 31_882, tooLarge: 2, unreadable: 5, threats: 2)
+        func elsewhere(_ file: String, _ name: String, _ system: OtherSystem) -> Finding {
+            var finding = Finding(scanID: scan, path: NSHomeDirectory() + "/Downloads/" + file, name: name,
+                                  source: .definitions, date: now, size: 640_000)
+            finding.system = system
+            return finding
+        }
+        let others = [elsewhere("setup.exe", "Win.Trojan.Agent-9981234-0", .windows),
+                      elsewhere("wallpapers.apk", "Andr.Spyware.Agent-7712004-0", .android),
+                      elsewhere("helper", "Unix.Malware.Miner-6650123-0", .linux)]
+        var mixed = found
+        mixed.openFindings += others
+        mixed.result?.otherSystems = others.count
+        var onlyOthers = ready
+        onlyOthers.openFindings = others
         var clear = ready
         clear.result = ScanRecord(id: scan, kind: .files, deep: true, startedAt: now - 8, finishedAt: now, outcome: .completed,
                                   checked: 214, threats: 0)
@@ -167,6 +183,8 @@ enum Snapshots {
         all.append(Shot(name: "home-first-run", snapshot: new))
         all.append(Shot(name: "scan-running", snapshot: scanning, page: .scan, size: NSSize(width: 980, height: 640)))
         all.append(Shot(name: "scan-found", snapshot: found, page: .scan))
+        all.append(Shot(name: "scan-found-other-systems", snapshot: mixed, page: .scan, size: NSSize(width: 980, height: 940)))
+        all.append(Shot(name: "home-other-systems", snapshot: onlyOthers, size: NSSize(width: 980, height: 760)))
         var finding = scanning
         finding.openFindings = found.openFindings
         finding.scan?.threats = 2

@@ -34,7 +34,7 @@ public enum SignatureType: String, CaseIterable, Codable, Sendable, Comparable {
     /// names as the databases load, so it works on the C string.
     public static func type(ofName name: UnsafePointer<CChar>) -> SignatureType? {
         var start = name
-        if strncmp(start, "PUA.", 4) == 0 { start += 4 }       // potentially unwanted apps, loaded only when asked for
+        if strncmp(start, "PUA.", 4) == 0 { start += 4 }       // potentially unwanted apps
         if strncmp(start, "BC.", 3) == 0 { start += 3 }
         let length = strcspn(start, ".")
         let platform = String(decoding: UnsafeRawBufferPointer(start: start, count: length), as: UTF8.self)

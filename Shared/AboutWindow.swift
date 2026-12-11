@@ -88,6 +88,12 @@ private struct Credits: View {
             Text("The scanner and definitions updater are under GPL v2 or later.")
             Text("It scans with ClamAV, by Cisco Talos, and YARA-X, by VirusTotal,")
             Text("using Cisco’s virus definitions and macOS’s malware rules.")
+            Text("Community rules come from Elastic, YARA Forge and Echap,")
+            Text("each under its authors’ own licences.")
+            Text("The Android robot is reproduced or modified from work created and")
+            Text("shared by Google, used under CC BY 3.0. The penguin is after Tux,")
+            Text("by Larry Ewing, made with The GIMP.")
+            Text("Windows and its logo are trademarks of Microsoft.")
         }
         .font(.system(size: 10))
         .foregroundStyle(.secondary)

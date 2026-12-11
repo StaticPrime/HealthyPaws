@@ -14,6 +14,7 @@ struct DefinitionsView: View {
                     UpToDateReader(model: model) { status(snapshot.definitions, upToDate: $0) }
                     types(snapshot.definitions)
                     apple(snapshot.definitions)
+                    community(snapshot.definitions)
                 } else {
                     ProgressView("Waking HealthyPaws Helper…")
                         .padding(.top, 120)
@@ -41,7 +42,7 @@ struct DefinitionsView: View {
                     if let error = definitions.error {
                         Text(error).foregroundStyle(Theme.caution).fixedSize(horizontal: false, vertical: true)
                     }
-                    Text("They update by themselves, every few hours. HealthyPaws never restarts your Mac.")
+                    Text("They’re kept up to date by themselves, at least once a day. HealthyPaws never restarts your Mac.")
                         .font(.caption).foregroundStyle(Theme.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                     if let look = model.appLook {
@@ -89,10 +90,7 @@ struct DefinitionsView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("What each scan checks for").font(.headline)
                     Text("A Quick Scan checks for Mac threats alone, so it stays quick. Your own profiles choose theirs."
-                         + (partners.isEmpty ? "" : " What \(partners.map(\.name).joined(separator: " and ")) "
-                            + (partners.count == 1 ? "sends has a column of its own." : "send has columns of their own."))
-                         + (partners.contains(.pMail) ? " PMail’s is for attachments; mail it has checked for phishing is "
-                            + "checked for that alone." : ""))
+                         + (model.worksWith(.guardDog) ? " What GuardDog sends has a column of its own." : ""))
                         .font(.caption).foregroundStyle(Theme.textSecondary)
                 }
                 Grid(alignment: .center, horizontalSpacing: 14, verticalSpacing: 8) {
@@ -100,7 +98,8 @@ struct DefinitionsView: View {
                         Text("Type").gridColumnAlignment(.leading)
                         Text("System Scan")
                         Text("Deep Scan")
-                        ForEach(partners, id: \.self) { Text($0.name) }
+                        if model.worksWith(.guardDog) { Text(LinkCaller.guardDog.name) }
+                        if model.worksWith(.pMail) { Text(LinkCaller.pMail.name) }
                         Text("Definitions").gridColumnAlignment(.trailing)
                     }
                     .font(.caption).foregroundStyle(Theme.textSecondary)
@@ -115,9 +114,11 @@ struct DefinitionsView: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                             uses(type, in: \.systemTypes, "System Scan")
                             uses(type, in: \.deepTypes, "Deep Scan")
-                            ForEach(partners, id: \.self) { partner in
-                                uses(type, in: partner == .pMail ? \.pMailTypes : \.guardDogTypes, partner.name,
-                                     always: PawsSettings.always(for: partner))
+                            if model.worksWith(.guardDog) {
+                                uses(type, in: \.guardDogTypes, LinkCaller.guardDog.name)
+                            }
+                            if model.worksWith(.pMail) {
+                                uses(type, in: \.pMailTypes, LinkCaller.pMail.name)
                             }
                             Text(definitions.counts[type.rawValue]?.formatted() ?? "—").monospacedDigit()
                         }
@@ -127,21 +128,47 @@ struct DefinitionsView: View {
         }
     }
 
-    /// The apps with a column: those HealthyPaws is working with.
-    private var partners: [LinkCaller] { [.guardDog, .pMail].filter(model.worksWith) }
-
-    /// Whether a scan, or a check for another app, looks for a type. Some can't be unticked: Mac threats everywhere,
-    /// and for PMail the scams that come by email.
+    /// Whether a scan, or a check for GuardDog or PMail, looks for a type. Mac threats can't be unticked.
     private func uses(_ type: SignatureType, in types: WritableKeyPath<PawsSettings, Set<SignatureType>>,
-                      _ scan: String, always: Set<SignatureType> = [.mac]) -> some View {
+                      _ scan: String) -> some View {
         Toggle("\(scan) checks for \(type.title)", isOn: Binding(
-            get: { always.contains(type) || model.settings[keyPath: types].contains(type) },
+            get: { type == .mac || model.settings[keyPath: types].contains(type) },
             set: { on in
                 if on { model.settings[keyPath: types].insert(type) } else { model.settings[keyPath: types].remove(type) }
             }))
             .toggleStyle(.checkbox)
             .labelsHidden()
-            .disabled(always.contains(type))
+            .disabled(type == .mac)
+    }
+
+    private func community(_ definitions: DefinitionsStatus) -> some View {
+        let isOn = Binding(get: { model.settings.usesCommunityRules }, set: { model.settings.usesCommunityRules = $0 })
+        return Card {
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Community rules").font(.headline)
+                    Text("An extra: security researchers’ rules for more malware, spyware and adware. They’re newer and "
+                         + "less tried than Apple’s and Cisco’s, so they can flag files that are fine. What they find is "
+                         + "reported for you to decide, never moved by itself. While this is off, none are downloaded or "
+                         + "checked.")
+                        .font(.caption).foregroundStyle(Theme.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
+                VStack(alignment: .trailing, spacing: 4) {
+                    Toggle("Use community rules", isOn: isOn)
+                        .toggleStyle(.switch)
+                        .labelsHidden()
+                    if isOn.wrappedValue {
+                        Text(definitions.communityRules?.formatted() ?? "—").monospacedDigit()
+                        if let updated = definitions.communityUpdated {
+                            Text("Fetched \(Words.ago(updated).lowercased())")
+                                .font(.caption).foregroundStyle(Theme.textSecondary)
+                        }
+                    }
+                }
+            }
+        }
     }
 
     private func apple(_ definitions: DefinitionsStatus) -> some View {

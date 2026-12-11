@@ -80,6 +80,8 @@ public struct ScanProgress: Codable, Sendable, Equatable {
     /// Files left as they were last found, because neither they nor the definitions have changed.
     public var unchanged: Int
     public var threats: Int
+    /// Finds of malware for other systems, which aren't counted as threats. Nil is none.
+    public var otherSystems: Int?
     public var startedAt: Date
     /// Time spent scanning, without the pauses.
     public var elapsed: TimeInterval
@@ -119,12 +121,13 @@ public enum PauseReason: String, Codable, Sendable {
 
 /// What found a detection.
 public enum DetectionSource: String, Codable, Sendable {
-    case appleRules, definitions
+    case appleRules, definitions, communityRules
 
     public var title: String {
         switch self {
         case .appleRules: "Apple’s malware rules"
         case .definitions: "Virus definitions"
+        case .communityRules: "Community rules"
         }
     }
 }
@@ -164,6 +167,10 @@ public struct Finding: Codable, Sendable, Identifiable, Equatable {
     public var hash: String?
     /// What another app saw of the program, in sentences to show. Nil when none reported it.
     public var evidence: [String]?
+    /// Who wrote the community rule that matched, as its licence asks to be said.
+    public var credit: String?
+    /// The system it's malware for, when that isn't the Mac: it can't harm this one.
+    public var system: OtherSystem?
 
     public init(id: UUID = UUID(), scanID: UUID, path: String, name: String, source: DetectionSource,
                 severity: Severity = .threat, state: FindingState = .open, date: Date, size: Int64 = 0,
@@ -204,6 +211,8 @@ public struct ScanRecord: Codable, Sendable, Identifiable, Equatable {
     /// Files that couldn't be opened or checked.
     public var unreadable: Int
     public var threats: Int
+    /// Finds of malware for other systems, which aren't counted as threats. Nil is none.
+    public var otherSystems: Int?
     /// Why it failed.
     public var message: String?
     /// The profile's name, for a scan someone set up.
@@ -269,6 +278,10 @@ public struct DefinitionsStatus: Codable, Sendable, Equatable {
     public var counts: [String: Int]
     public var appleVersion: String?
     public var appleRules: Int
+    /// How many community rules and fingerprints there are, of every type, and when they were last fetched. Nil while
+    /// they're off, and until they've been fetched.
+    public var communityRules: Int?
+    public var communityUpdated: Date?
     public var lastChecked: Date?
     /// When the databases last changed.
     public var lastUpdated: Date?
@@ -294,10 +307,15 @@ public struct DefinitionsStatus: Codable, Sendable, Equatable {
     /// Whether there are virus definitions to scan with yet.
     public var isReady: Bool { versions != nil }
 
+    /// Definitions are fetched once a day at most, Cisco's and the community's alike.
+    public static let checkEvery: TimeInterval = 24 * 60 * 60
+    /// While any are more than a day old, another try every few hours.
+    public static let retryEvery: TimeInterval = 4 * 60 * 60
+
     /// Whether the definitions' server answered so lately that it isn't to be asked again yet. A check that failed
     /// doesn't count, and with no definitions there's always reason to ask.
     public func isFresh(now: Date = Date()) -> Bool {
         guard isReady, let lastSucceeded else { return false }
-        return abs(now.timeIntervalSince(lastSucceeded)) < 60 * 60
+        return abs(now.timeIntervalSince(lastSucceeded)) < Self.checkEvery
     }
 }

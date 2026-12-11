@@ -99,7 +99,7 @@ final class AppModel {
     private(set) var appLook: AppUpdater.Look?
 
     /// Whether there's nothing for Update Now to get, so it isn't offered and the headings say so instead: the
-    /// definitions' server answered within the hour, and there's no newer HealthyPaws known of, or still to be asked about.
+    /// definitions' server answered within the day, and there's no newer HealthyPaws known of, or still to be asked about.
     var isUpToDate: Bool {
         guard let snapshot, !isUpdatingNow, !snapshot.definitions.isUpdating, snapshot.updateAvailable == nil,
               snapshot.definitions.isFresh() else { return false }

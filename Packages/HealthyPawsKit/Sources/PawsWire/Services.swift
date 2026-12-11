@@ -13,8 +13,11 @@ import Foundation
 }
 
 @objc(PawsUpdaterService) public protocol UpdaterService {
-    /// Gets Cisco's newest databases, and swaps them in if they load. Replies with an `UpdateReply`.
-    func update(reply: @escaping @Sendable (Data) -> Void)
+    /// Gets Cisco's newest databases, and swaps them in if they load, then, when `community` is asked for, the community
+    /// rules that are a day old. Replies with an `UpdateReply`.
+    func update(community: Bool, reply: @escaping @Sendable (Data) -> Void)
+    /// Gets the community rules alone, those that are a day old or not there at all.
+    func communityRules(reply: @escaping @Sendable () -> Void)
 }
 
 public enum Wire {
@@ -55,7 +58,12 @@ public struct DefinitionSummary: Codable, Sendable, Equatable {
 
 public struct LoadRequest: Codable, Sendable, Equatable {
     public var types: [SignatureType]
-    public init(types: [SignatureType]) { self.types = types }
+    /// Whether the community's stalkerware list is loaded with them.
+    public var community: Bool
+    public init(types: [SignatureType], community: Bool) {
+        self.types = types
+        self.community = community
+    }
 }
 
 public struct LoadReply: Codable, Sendable {

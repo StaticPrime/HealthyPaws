@@ -35,8 +35,6 @@ extension HelperCore {
             reload()
         // Answered once the check is over: Update Now then goes on to HealthyPaws itself.
         case .updateDefinitions:
-            // Not so soon after the server answered, whoever asks.
-            if saved.definitions.isFresh() { break }
             await withCheckedContinuation { done in updateDefinitions { done.resume() } }
         case .macHealth: return HelperReply(health: healthReport)
         case .integrations: return await HelperReply(integrations: integrations())

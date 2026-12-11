@@ -8,6 +8,7 @@ public enum Threats {
         "exploit": "An exploit", "keylogger": "A keylogger", "rootkit": "A rootkit", "backdoor": "A backdoor",
         "coinminer": "A coin miner", "phishing": "A phishing attempt", "packed": "A suspicious packed program",
         "tool": "A hacking tool", "stealer": "A password stealer", "infostealer": "A password stealer",
+        "revoked": "A program with a withdrawn certificate",
     ]
     private static let platforms: [String: String] = [
         "osx": "for the Mac", "macos": "for the Mac", "win": "for Windows", "unix": "for Linux", "andr": "for Android",
@@ -25,11 +26,16 @@ public enum Threats {
         switch source {
         case .appleRules:
             return "Apple’s own malware rules recognise it."
+        case .communityRules:
+            return "A community malware rule recognises it, so look before you move it."
         case .definitions:
-            let parts = name.split(separator: ".").map { $0.lowercased() }
+            var parts = name.split(separator: ".").map { $0.lowercased() }
+            let unwanted = parts.first == "pua"
+            if unwanted { parts.removeFirst() }
             guard parts.count >= 2 else { return "It matches a known threat." }
-            let what = categories[parts[1]] ?? "A threat"
-            return platforms[parts[0]].map { "\(what) \($0)." } ?? "\(what)."
+            let what = categories[parts[1]] ?? (unwanted ? "A program" : "A threat")
+            let whole = platforms[parts[0]].map { "\(what) \($0)" } ?? what
+            return unwanted ? "\(whole), which you may not want." : "\(whole)."
         }
     }
 

@@ -136,6 +136,7 @@ struct LinkTests {
         func scanFile(_: FileHandle, request _: Data, reply: @escaping @Sendable (Data) -> Void) { reply(Data()) }
         func report(_: Data, reply: @escaping @Sendable (Data) -> Void) { reply(Data()) }
         func moveToDogHouse(_: Data, reply: @escaping @Sendable (Data) -> Void) { reply(Data()) }
+        func markSafe(_: FileHandle, request _: Data, reply: @escaping @Sendable (Data) -> Void) { reply(Data()) }
     }
 
     @Test("Of two answers the later stands: catches an app turned off in one place staying on in the other")
@@ -150,15 +151,22 @@ struct LinkTests {
         #expect(unasked.merged(with: LinkConsent(isAsking: true)) == unasked)
     }
 
-    @Test("What another app sends is checked with its types, and PMail's always with the email ones")
-    func partnerTypes() {
+    @Test("What GuardDog and PMail send is checked with the types chosen for each: all of them to begin with")
+    func partnerTypes() throws {
         var settings = PawsSettings()
         #expect(settings.types(for: .guardDog) == SignatureType.allCases)
         #expect(settings.types(for: .pMail) == SignatureType.allCases)
-        (settings.guardDogTypes, settings.pMailTypes) = ([.windows], [])
+        settings.guardDogTypes = [.windows]
         #expect(settings.types(for: .guardDog) == [.mac, .windows])
-        #expect(settings.types(for: .pMail) == [.mac, .email])
+        #expect(settings.types(for: .pMail) == SignatureType.allCases)
+        settings.pMailTypes = [.documents]
+        #expect(settings.types(for: .pMail) == [.mac, .documents])
+        // The email check has its own, and the command still tries them all.
+        #expect(settings.types(for: .pMail, purpose: .phishing) == [.mac, .email])
         #expect(settings.types(for: .tool) == SignatureType.allCases)
+        // What was chosen is kept.
+        let kept = try JSONDecoder().decode(PawsSettings.self, from: JSONEncoder().encode(settings))
+        #expect(kept.pMailTypes == [.documents] && kept.guardDogTypes == [.windows])
     }
 
 }
