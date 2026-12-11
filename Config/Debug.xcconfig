@@ -1,0 +1,17 @@
+// Settings for debug builds, the ones run from Xcode.
+//
+// HealthyPaws' programs share an app group named after the team that signs them, so a debug build has to be signed by a
+// team. Put these lines, with your team's ID, in Config/Signing.xcconfig, which Git ignores:
+//
+//     DEVELOPMENT_TEAM = ABCDE12345
+//     CODE_SIGN_IDENTITY = Apple Development
+//
+// The engines have to be built first, with Tools/build-engines.sh.
+
+CODE_SIGN_STYLE = Automatic
+CODE_SIGN_IDENTITY = Apple Development
+
+// The team in the app group and in the code-signing requirements: the team that signs this build.
+HEALTHYPAWS_TEAM_ID = $(DEVELOPMENT_TEAM)
+
+#include? "Signing.xcconfig"

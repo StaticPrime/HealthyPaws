@@ -1,0 +1,12 @@
+#!/bin/sh
+# HealthyPaws' installer runs this as root once it has put HealthyPaws.app in /Applications. It closes any HealthyPaws
+# Helper left running from the version before, for everyone logged in: macOS opens it again from the new one. On a first
+# install there's none, and the app sets the Helper up when it's first opened. It always ends well: HealthyPaws is
+# installed whatever becomes of an old Helper.
+PATH=/bin:/sbin:/usr/bin:/usr/sbin
+export PATH
+
+if pkill -f "LoginItems/HealthyPaws Helper.app/Contents/MacOS/HealthyPaws Helper"; then
+    echo "HealthyPaws postinstall: closed the Helper from the version before."
+fi
+exit 0

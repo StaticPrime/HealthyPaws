@@ -1,0 +1,202 @@
+#if DEBUG
+import AppKit
+import HealthyPawsKit
+import PawsWire
+import SwiftUI
+
+/// `HealthyPaws -HPSnapshots <folder>` draws the window's pages with made-up records to PNGs in the folder, light and
+/// dark, then quits. It asks nothing of HealthyPaws Helper and changes nothing on the Mac.
+@MainActor
+enum Snapshots {
+    private static var folderPath: String? { UserDefaults.standard.string(forKey: "HPSnapshots") }
+    static var isWanted: Bool { folderPath != nil }
+
+    static func run(_ model: AppModel) {
+        guard let path = folderPath else { return }
+        Task {
+            let folder = URL(fileURLWithPath: path, isDirectory: true)
+            try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            NSApp.windows.forEach { $0.orderOut(nil) }
+            for (appearance, suffix) in [(NSAppearance.Name.aqua, ""), (.darkAqua, "-dark")] {
+                NSApp.appearance = NSAppearance(named: appearance)
+                for shot in shots {
+                    let model = AppModel()
+                    model.show(sample: shot.snapshot, dogHouse: dogHouse, history: history)
+                    model.page = shot.page
+                    model.settingsTab = shot.tab ?? .general
+                    model.gather(shot.targets)
+                    let view: AnyView = if shot.about {
+                        AnyView(AboutView())
+                    } else if let profile = shot.editing {
+                        AnyView(ScanEditor(model: model, draft: ScanDraft(subject: .profile, profile: profile)))
+                    } else if shot.sheet {
+                        AnyView(FullDiskAccessView(model: model))
+                    } else if shot.tab != nil {
+                        AnyView(SettingsView(model: model))
+                    } else {
+                        AnyView(RootView(model: model))
+                    }
+                    await draw(view, size: shot.size, to: folder.appendingPathComponent("\(shot.name)\(suffix).png"))
+                }
+            }
+            NSApp.terminate(nil)
+        }
+    }
+
+    private struct Shot {
+        var name: String
+        var snapshot: HelperSnapshot
+        var page = AppModel.Page.home
+        var tab: AppModel.SettingsTab?
+        var sheet = false
+        var about = false
+        var targets: [URL] = []
+        var editing: ScanProfile?
+        var size = NSSize(width: 980, height: 780)
+    }
+
+    private static func draw(_ view: AnyView, size: NSSize, to file: URL) async {
+        let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.titled, .closable],
+                              backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentViewController = NSHostingController(rootView: view)
+        window.setContentSize(size)
+        window.setFrameOrigin(NSPoint(x: -20000, y: -20000))
+        window.orderFrontRegardless()
+        try? await Task.sleep(for: .milliseconds(700))
+        if let frame = window.contentView?.superview, let image = frame.bitmapImageRepForCachingDisplay(in: frame.bounds) {
+            frame.cacheDisplay(in: frame.bounds, to: image)
+            try? image.representation(using: .png, properties: [:])?.write(to: file)
+        }
+        window.close()
+    }
+
+    private static var shots: [Shot] {
+        let now = Date()
+        var ready = HelperSnapshot(version: AppModel.version, hasFullDiskAccess: true)
+        ready.definitions = DefinitionsStatus(versions: DefinitionVersions(daily: 28207, main: 63, bytecode: 339, built: now - 40000),
+                                              counts: ["mac": 36781, "windows": 3_329_945, "documents": 187_250, "linux": 38601,
+                                                       "web": 15868, "mobile": 14338, "email": 2261, "media": 850, "other": 2228],
+                                              appleVersion: "5377", appleRules: 591, lastChecked: now - 3000, lastUpdated: now - 40000)
+        ready.lastSystemScan = now - 4000
+        ready.lastFullScan = now - 3 * 86400
+        ready.dogHouseCount = 3
+        let home = NSHomeDirectory()
+        ready.protection = ProtectionStatus(
+            isOn: true,
+            places: [("Downloads", WatchGroup.downloads), ("Desktop", .downloads), ("Documents", .downloads),
+                     ("Library/Caches/Google", .browsers), ("Library/LaunchAgents", .startup), ("Library/Caches", .hiding),
+                     ("Applications", .applications)].map { WatchedPlace(path: home + "/" + $0.0, group: $0.1) },
+            browsers: [Browser(id: "com.apple.Safari", name: "Safari",
+                               appPath: "/System/Cryptexes/App/System/Applications/Safari.app", folders: ["x"])],
+            lastChecked: home + "/Downloads/Report.pkg", lastCheckedAt: now - 240)
+        var due = ready
+        due.lastSystemScan = nil
+        due.lastFullScan = nil
+        var updating = due
+        updating.definitions.isUpdating = true
+        var newVersion = ready
+        newVersion.updateAvailable = "1.1"
+        var scanning = ready
+        var progress = ScanProgress(id: UUID(), kind: .system, deep: false,
+                                    steps: [.definitions, .startupItems, .runningPrograms, .applications, .browsers, .files], startedAt: now)
+        progress.step = .applications
+        progress.current = NSHomeDirectory() + "/Applications/Sketching Tool.app/Contents/Frameworks/Canvas.framework/Versions/A/Canvas"
+        progress.checked = 18_412
+        progress.unchanged = 6_031
+        progress.elapsed = 142
+        progress.fraction = 0.37
+        progress.secondsLeft = 260
+        scanning.scan = progress
+        var found = ready
+        let scan = UUID()
+        found.openFindings = [
+            Finding(scanID: scan, path: NSHomeDirectory() + "/Downloads/Installer.pkg", name: "Osx.Trojan.Amos-10012345-0",
+                    source: .definitions, date: now, size: 4_300_000, downloadedBy: "Safari",
+                    downloadedFrom: "https://free-tools.example.com/get"),
+            Finding(scanID: scan, path: NSHomeDirectory() + "/Applications/Free Player.app/Contents/MacOS/Free Player",
+                    name: "Adware: Pirrit", source: .appleRules, date: now, size: 220_000,
+                    appPath: NSHomeDirectory() + "/Applications/Free Player.app"),
+        ]
+        found.result = ScanRecord(id: scan, kind: .system, deep: false, startedAt: now - 372, finishedAt: now, outcome: .completed,
+                                  checked: 48_211, unchanged: 31_882, tooLarge: 2, unreadable: 5, threats: 2)
+        var clear = ready
+        clear.result = ScanRecord(id: scan, kind: .files, deep: true, startedAt: now - 8, finishedAt: now, outcome: .completed,
+                                  checked: 214, threats: 0)
+        var new = HelperSnapshot(version: AppModel.version, hasFullDiskAccess: false)
+        new.definitions.isUpdating = true
+        var all: [Shot] = []
+        all.append(Shot(name: "home-healthy", snapshot: ready))
+        all.append(Shot(name: "home-due", snapshot: due))
+        all.append(Shot(name: "home-updating", snapshot: updating))
+        all.append(Shot(name: "home-app-update", snapshot: newVersion))
+        all.append(Shot(name: "home-first-run", snapshot: new))
+        all.append(Shot(name: "scan-running", snapshot: scanning, page: .scan))
+        all.append(Shot(name: "scan-found", snapshot: found, page: .scan))
+        var finding = scanning
+        finding.openFindings = found.openFindings
+        finding.scan?.threats = 2
+        all.append(Shot(name: "scan-running-found", snapshot: finding, page: .scan))
+        all.append(Shot(name: "scan-clear", snapshot: clear, page: .scan))
+        all.append(Shot(name: "scan-choose", snapshot: ready, page: .scan))
+        let gathered = ["/Downloads", "/Downloads/Installer.pkg", "/Documents/Invoice.docm"]
+            .map { URL(fileURLWithPath: NSHomeDirectory() + $0) }
+        all.append(Shot(name: "scan-files", snapshot: ready, page: .scan, targets: gathered))
+        all.append(Shot(name: "definitions", snapshot: ready, page: .definitions, size: NSSize(width: 980, height: 900)))
+        var planned = ready
+        planned.settings.systemTypes = [.windows, .documents]
+        planned.settings.profiles = [
+            ScanProfile(name: "Downloads and Desktop", paths: [home + "/Downloads", home + "/Desktop"], types: [.windows],
+                        timing: ScanTiming(every: .day, hour: 18)),
+            ScanProfile(name: "Mail attachments", paths: [home + "/Library/Mail"], types: [.documents, .email]),
+        ]
+        all.append(Shot(name: "scan-profiles", snapshot: planned, page: .scan))
+        all.append(Shot(name: "profiles", snapshot: planned, page: .profiles))
+        all.append(Shot(name: "profile-editor", snapshot: planned, editing: planned.settings.profiles[0],
+                        size: NSSize(width: 540, height: 620)))
+        all.append(Shot(name: "statistics", snapshot: planned, page: .statistics, size: NSSize(width: 980, height: 960)))
+        all.append(Shot(name: "dog-house", snapshot: ready, page: .dogHouse))
+        all.append(Shot(name: "history", snapshot: ready, page: .history))
+        all.append(Shot(name: "full-disk-access", snapshot: new, sheet: true, size: NSSize(width: 560, height: 360)))
+        all.append(Shot(name: "settings-general", snapshot: ready, tab: .general, size: NSSize(width: 560, height: 520)))
+        all.append(Shot(name: "settings-scans", snapshot: ready, tab: .scans, size: NSSize(width: 560, height: 520)))
+        all.append(Shot(name: "settings-protection", snapshot: ready, tab: .protection, size: NSSize(width: 560, height: 520)))
+        all.append(Shot(name: "settings-notifications", snapshot: ready, tab: .notifications, size: NSSize(width: 560, height: 520)))
+        all.append(Shot(name: "about", snapshot: ready, about: true, size: NSSize(width: 360, height: 460)))
+        return all
+    }
+
+    private static var dogHouse: [DogHouseItem] {
+        let home = NSHomeDirectory()
+        let day: TimeInterval = 86400
+        func item(_ path: String, _ name: String, _ source: DetectionSource, days: Double, size: Int64,
+                  folder: Bool = false) -> DogHouseItem {
+            DogHouseItem(id: UUID(), originalPath: path, name: name, source: source, date: Date() - days * day,
+                         size: size, isFolder: folder, needsAdministrator: false)
+        }
+        let installer = item(home + "/Downloads/Update Flash.dmg", "Osx.Adware.Pirrit-77", .definitions, days: 1, size: 2_100_000)
+        let app = item("/Applications/Free Player.app", "Adware: Pirrit", .appleRules, days: 3, size: 48_000_000, folder: true)
+        let agent = item(home + "/Library/LaunchAgents/com.example.helper.plist", "Osx.Trojan.Amos-10012345-0",
+                         .definitions, days: 20, size: 900)
+        return [installer, app, agent]
+    }
+
+    private static var history: HistoryPage {
+        let now = Date()
+        var scans: [ScanRecord] = []
+        for day in 0 ..< 6 {
+            let kind: ScanKind = day == 3 ? .fullSystem : .system
+            let started: Date = now - Double(day) * 86400
+            var scan = ScanRecord(id: UUID(), kind: kind, deep: day == 3, startedAt: started, finishedAt: started + 380,
+                                  outcome: day == 4 ? .stopped : .completed)
+            scan.checked = 48_000 - day * 311
+            scan.threats = day == 1 ? 1 : 0
+            scans.append(scan)
+        }
+        var found = Finding(scanID: UUID(), path: NSHomeDirectory() + "/Downloads/Update.pkg",
+                            name: "Osx.Trojan.Amos-10012345-0", source: .definitions, state: .quarantined, date: now)
+        found.automatic = true
+        return HistoryPage(scans: scans, findings: [found])
+    }
+}
+#endif

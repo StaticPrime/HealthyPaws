@@ -1,0 +1,344 @@
+#if DEBUG
+import Foundation
+import HealthyPawsKit
+import PawsWire
+
+/// `HealthyPaws Helper -HPSelfTest <folder>` scans files it makes in that folder with the real engines and services,
+/// moves what's flagged to a Dog House there, restores it, and exits with 1 if anything isn't as it should be. It
+/// touches nothing outside the folder but the definitions, which it updates as the Helper would.
+@MainActor
+enum HelperSelfTest {
+    private static var failures = 0
+
+    static func run() -> Bool {
+        guard let path = UserDefaults.standard.string(forKey: "HPSelfTest") else { return false }
+        Task {
+            do {
+                try await test(URL(fileURLWithPath: path, isDirectory: true).resolvingSymlinksInPath())
+            } catch {
+                print("failed: \(error.localizedDescription)")
+                failures += 1
+            }
+            print(failures == 0 ? "Self-test passed." : "Self-test FAILED: \(failures) checks.")
+            exit(failures == 0 ? 0 : 1)
+        }
+        return true
+    }
+
+    private static func check(_ condition: Bool, _ what: String) {
+        print("\(condition ? "  ok " : "  NOT") \(what)")
+        if !condition { failures += 1 }
+    }
+
+    private static func finished(_ core: HelperCore) async throws -> ScanRecord {
+        for _ in 0 ..< 3000 {
+            if !core.isScanning, let result = core.result { return result }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        throw CocoaError(.userCancelled)
+    }
+
+    private static func test(_ folder: URL) async throws {
+        let files = FileManager.default
+        let samples = folder.appendingPathComponent("samples", isDirectory: true)
+        // The last run's Dog House holds folders locked against everyone, this included.
+        if files.fileExists(atPath: folder.path) { try run("/bin/chmod", ["-R", "u+rwX", folder.path]) }
+        try? files.removeItem(at: folder.appendingPathComponent("records"))
+        try? files.removeItem(at: samples)
+        try files.createDirectory(at: samples.appendingPathComponent("Marked.app/Contents/MacOS"),
+                                  withIntermediateDirectories: true)
+        // The standard antivirus test file, in two halves so this source isn't taken for it.
+        let eicar = #"X5O!P%@AP[4\PZX54(P^)7CC)7}$EICAR-STANDARD-"# + #"ANTIVIRUS-TEST-FILE!$H+H*"#
+        let marked = "#!/bin/sh\n# HEALTHYPAWS-HARMLESS-TEST-MARKER\necho harmless\n"
+        func write(_ name: String, _ text: String) throws {
+            try Data(text.utf8).write(to: samples.appendingPathComponent(name))
+        }
+        try write("eicar.com", eicar)
+        try write("marked.sh", marked)
+        try write("Marked.app/Contents/MacOS/Marked", marked)
+        try write("Marked.app/Contents/Info.plist", "<plist version=\"1.0\"><dict></dict></plist>")
+        try write("clean.sh", "#!/bin/sh\necho clean\n")
+        try write("notes.txt", "Just notes.\n")
+        let zip = Process()
+        zip.executableURL = URL(fileURLWithPath: "/usr/bin/zip")
+        zip.currentDirectoryURL = samples
+        zip.arguments = ["-q", "eicar.zip", "eicar.com"]
+        try zip.run()
+        zip.waitUntilExit()
+
+        let core = try HelperCore(folder: folder.appendingPathComponent("records", isDirectory: true))
+        print("Updating the definitions…")
+        var start = Date()
+        await withCheckedContinuation { done in core.updateDefinitions { done.resume() } }
+        let definitions = core.saved.definitions
+        check(definitions.isReady, "definitions \(definitions.versions.map { "daily \($0.daily), main \($0.main)" } ?? "missing") "
+              + "in \(Words.duration(-start.timeIntervalSinceNow))\(definitions.error.map { ": \($0)" } ?? "")")
+        guard definitions.isReady else { return }
+
+        print("Scanning…")
+        start = Date()
+        let request = ScanRequest(kind: .files, paths: [samples.path])
+        check(core.startScan(request) == nil, "the scan starts")
+        let first = try await finished(core)
+        check(first.outcome == .completed, "it completes (\(first.outcome.rawValue) \(first.message ?? ""))")
+        let found = core.openFindings.map { "\($0.fileName): \($0.name) [\($0.source.rawValue)]" }.sorted()
+        found.forEach { print("     \($0)") }
+        check(first.threats == 4 && found.count == 4, "four threats (\(first.threats)), in \(Words.duration(-start.timeIntervalSinceNow))")
+        check(first.checked == 6, "six files checked, the notes left alone (\(first.checked))")
+        check(core.saved.definitions.appleRules > 500, "Apple's rules compiled (\(core.saved.definitions.appleRules))")
+        check(core.saved.definitions.counts[SignatureType.mac.rawValue, default: 0] > 1000,
+              "Mac definitions counted (\(core.saved.definitions.counts[SignatureType.mac.rawValue] ?? 0))")
+        check(core.openFindings.contains { $0.appPath?.hasSuffix("/Marked.app") == true }, "the app is named")
+
+        _ = core.startScan(request)
+        let second = try await finished(core)
+        check(second.unchanged == 2 && second.threats == 4, "a second scan skips the clean files (\(second.unchanged)) and finds the rest")
+        check(core.openFindings.count == 4, "and lists each once (\(core.openFindings.count))")
+
+        _ = core.startScan(ScanRequest(kind: .files, paths: [samples.path], deep: true))
+        let deep = try await finished(core)
+        check(deep.outcome == .completed && deep.threats == 4,
+              "a Deep scan loads every type and finds the same (\(deep.outcome.rawValue), \(deep.threats), \(deep.message ?? ""))")
+
+        let moved = await core.handle(.moveToDogHouse(findings: core.openFindings.map(\.id)))
+        check(moved.error == nil, "moved to the Dog House \(moved.error ?? "")")
+        let items = (await core.handle(.dogHouse)).dogHouse ?? []
+        check(items.count == 4 && core.openFindings.isEmpty, "four in the Dog House (\(items.count)), none open")
+        check(!files.fileExists(atPath: samples.appendingPathComponent("Marked.app").path), "the whole app went")
+        check(files.fileExists(atPath: samples.appendingPathComponent("clean.sh").path), "the clean file stayed")
+
+        let restored = await core.handle(.restore(items: items.map(\.id), alwaysAllow: true))
+        check(restored.error == nil, "restored \(restored.error ?? "")")
+        check((try? String(contentsOf: samples.appendingPathComponent("eicar.com"), encoding: .utf8)) == eicar, "as it was")
+        _ = core.startScan(request)
+        let after = try await finished(core)
+        check(after.threats == 0 && core.openFindings.isEmpty, "and always allowed from now on (\(after.threats))")
+
+        // Pause and Stop work from the first moment, while the scan is still being got ready.
+        _ = core.startScan(request)
+        core.pauseScan()
+        check(core.progress?.pause == .asked && !core.isWorking, "Pause takes at once")
+        try await Task.sleep(for: .seconds(2))
+        check(core.isScanning && core.progress?.pause == .asked && core.progress?.checked == 0, "and nothing is checked while paused")
+        core.resumeScan()
+        let resumed = try await finished(core)
+        check(resumed.outcome == .completed, "it goes on when asked (\(resumed.outcome.rawValue))")
+
+        _ = core.startScan(request)
+        core.stopScan()
+        check(!core.isScanning && !core.isWorking && core.progress == nil && core.result?.outcome == .stopped,
+              "Stop ends it at once")
+        try await Task.sleep(for: .seconds(2))
+        check(!core.isScanning && core.result?.outcome == .stopped, "and nothing comes of it afterwards")
+        _ = core.startScan(request)
+        let last = try await finished(core)
+        check(last.outcome == .completed, "the next scan runs as usual (\(last.outcome.rawValue))")
+
+        // Records of its own: the files above have since been allowed, which protection rightly leaves alone.
+        let fresh = try HelperCore(folder: folder.appendingPathComponent("records/protection", isDirectory: true))
+        await withCheckedContinuation { done in fresh.updateDefinitions { done.resume() } }
+        try await protection(folder, core: fresh, eicar: eicar, marked: marked)
+
+        core.scanner.close()
+        core.engine.close()
+    }
+
+    // MARK: Automatic protection
+
+    private static func until(_ seconds: Double, _ condition: () -> Bool) async throws -> Bool {
+        let end = Date() + seconds
+        while Date() < end {
+            if condition() { return true }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        return condition()
+    }
+
+    @discardableResult
+    private static func run(_ tool: String, _ arguments: [String]) throws -> Int32 {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: tool)
+        process.arguments = arguments
+        try process.run()
+        process.waitUntilExit()
+        return process.terminationStatus
+    }
+
+    /// A Chromium cache entry holding `content`.
+    private static func cacheEntry(_ content: String) -> Data {
+        func little(_ value: UInt64, _ count: Int) -> [UInt8] { (0 ..< count).map { UInt8(truncatingIfNeeded: value >> (8 * $0)) } }
+        let key = Array("https://example.com/get".utf8), content = Array(content.utf8), headers = Array("HTTP/1.1 200 OK".utf8)
+        var bytes = little(0xfcfb6d1ba7725c30, 8) + little(5, 4) + little(UInt64(key.count), 4) + little(0, 8)
+        bytes += key + content
+        bytes += little(0xf4fa6f45970d41d8, 8) + little(1, 4) + little(0, 4) + little(UInt64(content.count), 8)
+        bytes += headers
+        bytes += little(0xf4fa6f45970d41d8, 8) + little(1, 4) + little(0, 4) + little(UInt64(headers.count), 8)
+        return Data(bytes)
+    }
+
+    /// Drops files into a pretend home folder, and sees what automatic protection does with them.
+    private static func protection(_ folder: URL, core: HelperCore, eicar: String, marked: String) async throws {
+        print("Automatic protection…")
+        let files = FileManager.default
+        let area = folder.appendingPathComponent("protected", isDirectory: true)
+        let staging = folder.appendingPathComponent("staging", isDirectory: true)
+        let mount = area.appendingPathComponent("mnt").path
+        _ = try? run("/usr/bin/hdiutil", ["detach", "-quiet", "-force", mount])
+        try? files.removeItem(at: area)
+        try? files.removeItem(at: staging)
+        func path(_ name: String) -> String { area.appendingPathComponent(name).path }
+        func write(_ name: String, _ data: Data) throws {
+            try files.createDirectory(atPath: (path(name) as NSString).deletingLastPathComponent,
+                                      withIntermediateDirectories: true)
+            try data.write(to: URL(fileURLWithPath: path(name)))
+        }
+        func write(_ name: String, _ text: String) throws { try write(name, Data(text.utf8)) }
+        func exists(_ name: String) -> Bool { files.fileExists(atPath: path(name)) }
+        for name in ["home/Downloads", "home/Documents", "home/Projects", "home/Elsewhere", "home/Applications", "tmp", "mnt",
+                     "home/Library/Caches/Google/Chrome/Default/Cache/Cache_Data"] {
+            try files.createDirectory(atPath: path(name), withIntermediateDirectories: true)
+        }
+
+        var moved: [DogHouseItem] = []
+        var left: [Finding] = []
+        var disks = 0
+        core.onNotice = { notice in
+            switch notice {
+            case let .moved(items): moved += items
+            case let .attention(findings, _): left += findings
+            case .disk: disks += 1
+            default: break
+            }
+        }
+        core.surroundings = .init(home: path("home"), temporary: [path("tmp")], applications: [path("home/Applications")],
+                                  confinedTo: area.path)
+        let protector = Protector(core: core, surroundings: core.surroundings)
+        core.protector = protector
+        protector.configure()
+        check(try await until(10) { core.protection.isOn }, "protection starts")
+        // The new folders' own events go by first.
+        try await Task.sleep(for: .seconds(2))
+
+        /// Waits for a file to be moved away, and says how long that took.
+        func goes(_ name: String, _ what: String, within seconds: Double = 8) async throws {
+            let start = Date()
+            let went = try await until(seconds) { !exists(name) }
+            check(went, "\(what) goes to the Dog House (\(String(format: "%.1f", -start.timeIntervalSinceNow)) s)")
+        }
+
+        try write("home/Downloads/eicar.com", eicar)
+        try await goes("home/Downloads/eicar.com", "a download", within: 20)
+        try write("home/Downloads/second.sh", marked)
+        try await goes("home/Downloads/second.sh", "with the engines loaded, the next", within: 3)
+        try write("tmp/dropper.sh", marked)
+        try await goes("tmp/dropper.sh", "a script in a temporary folder", within: 2)
+
+        try write("home/Downloads/tool.sh.crdownload", marked)
+        try await Task.sleep(for: .seconds(3))
+        check(exists("home/Downloads/tool.sh.crdownload"), "a download still arriving is left alone")
+        try files.moveItem(atPath: path("home/Downloads/tool.sh.crdownload"), toPath: path("home/Downloads/tool.sh"))
+        try await goes("home/Downloads/tool.sh", "and checked once it has its name")
+
+        try write("home/Projects/run.sh", marked)
+        try write("home/Elsewhere/plain.sh", marked)
+        try write("home/Downloads/mysite.app/index.sh", marked)
+        try write("home/Downloads/mysite.app/keep.txt", "Keep me.\n")
+        try write("home/Documents/clean.sh", "#!/bin/sh\necho clean\n")
+        try await Task.sleep(for: .seconds(3))
+        check(exists("home/Projects/run.sh"), "an ordinary file outside the watched places isn't read")
+        chmod(path("home/Projects/run.sh"), 0o755)
+        try await goes("home/Projects/run.sh", "one made executable")
+        try write("home/Elsewhere/saved.sh", marked)
+        setxattr(path("home/Elsewhere/saved.sh"), "com.apple.quarantine", "0081;0;Safari;", 14, 0, 0)
+        try await goes("home/Elsewhere/saved.sh", "one marked as downloaded")
+        check(exists("home/Elsewhere/plain.sh") && exists("home/Documents/clean.sh"), "the rest stay")
+
+        let cached = "home/Library/Caches/Google/Chrome/Default/Cache/Cache_Data/0123456789abcdef_0"
+        try write(cached, cacheEntry(marked))
+        try await goes(cached, "what a browser only cached")
+
+        try files.createDirectory(at: staging.appendingPathComponent("Bad.app/Contents/MacOS"),
+                                  withIntermediateDirectories: true)
+        try Data(marked.utf8).write(to: staging.appendingPathComponent("Bad.app/Contents/MacOS/Bad"))
+        try Data("<plist version=\"1.0\"><dict></dict></plist>".utf8)
+            .write(to: staging.appendingPathComponent("Bad.app/Contents/Info.plist"))
+        try files.moveItem(atPath: staging.appendingPathComponent("Bad.app").path, toPath: path("home/Applications/Bad.app"))
+        try await goes("home/Applications/Bad.app", "an app moved into Applications, whole")
+
+        check(!exists("home/Downloads/mysite.app/index.sh") && exists("home/Downloads/mysite.app/keep.txt"),
+              "a folder only named like an app loses just the threat")
+        check(moved.count == 9 && core.openFindings.isEmpty, "each is told of (\(moved.count)), none left open (\(core.openFindings.count))")
+        let history = (try? core.store.findings()) ?? []
+        check(history.filter { $0.automatic == true && $0.state == .quarantined }.count >= 9, "History says it was automatic")
+
+        // A disk image, mounted out of sight as some malware does.
+        try files.createDirectory(at: staging.appendingPathComponent("disk"), withIntermediateDirectories: true)
+        try Data(eicar.utf8).write(to: staging.appendingPathComponent("disk/eicar.com"))
+        let image = staging.appendingPathComponent("test.dmg").path
+        try run("/usr/bin/hdiutil", ["create", "-quiet", "-size", "5m", "-fs", "HFS+", "-volname", "HPSelfTest",
+                                     "-srcfolder", staging.appendingPathComponent("disk").path, image])
+        try run("/usr/bin/hdiutil", ["attach", "-quiet", "-nobrowse", "-readonly", "-mountpoint", mount, image])
+        let seen = try await until(20) { left.contains { $0.path == mount + "/eicar.com" } }
+        check(seen, "a hidden disk image is checked as it's mounted")
+        check(core.openFindings.contains { $0.path == mount + "/eicar.com" } && disks == 0,
+              "what can't be moved off it stays listed")
+        try run("/usr/bin/hdiutil", ["detach", "-quiet", "-force", mount])
+        core.reload()
+        check(core.openFindings.isEmpty, "and clears once it's ejected")
+
+        let item = moved.first { $0.originalPath == path("home/Downloads/eicar.com") }
+        let restored = await core.handle(.restore(items: [item?.id ?? UUID()], alwaysAllow: false))
+        check(restored.error == nil && exists("home/Downloads/eicar.com"), "restored \(restored.error ?? "")")
+        try await Task.sleep(for: .seconds(4))
+        check(exists("home/Downloads/eicar.com") && core.openFindings.isEmpty, "and not taken straight back")
+
+        var settings = core.settings
+        settings.protectsAutomatically = false
+        core.change(settings)
+        check(!core.protection.isOn, "turned off, it stops")
+        try write("home/Downloads/after.com", eicar)
+        try await Task.sleep(for: .seconds(3))
+        check(exists("home/Downloads/after.com"), "and nothing more is touched")
+
+        print("Quick Scan…")
+        try write("home/.helper", marked)
+        try write("home/Library/LaunchAgents/agent.sh", marked)
+        let unread = "home/Library/Caches/Google/Chrome/Default/Cache/Cache_Data/fedcba9876543210_0"
+        try write(unread, cacheEntry(marked))
+        try write("home/Projects/elsewhere.sh", marked)
+        check(core.startScan(ScanRequest(kind: .quick)) == nil, "it starts")
+        let quick = try await finished(core)
+        let flagged = Set(core.openFindings.map { String($0.path.dropFirst(area.path.count + 1)) })
+        check(quick.outcome == .completed, "it completes (\(quick.outcome.rawValue) \(quick.message ?? ""))")
+        for name in ["home/Downloads/after.com", "home/.helper", "home/Library/LaunchAgents/agent.sh", unread] {
+            check(flagged.contains(name), "it finds \((name as NSString).lastPathComponent)")
+        }
+        check(!flagged.contains("home/Projects/elsewhere.sh"), "and leaves what's outside the high-risk places")
+        check(exists("home/.helper"), "a scan asks before moving anything")
+
+        print("A scheduled scan profile…")
+        let time = Calendar.current.dateComponents([.hour, .minute], from: Date())
+        let profile = ScanProfile(name: "Elsewhere", paths: [path("home/Elsewhere")], types: [.windows],
+                                  timing: ScanTiming(every: .day, hour: time.hour ?? 0, minute: time.minute ?? 0))
+        (settings.systemTiming.isOn, settings.deepTiming.isOn, settings.profiles) = (false, false, [profile])
+        core.change(settings)
+        core.runSchedules()
+        check(!core.isScanning, "a time already gone by isn't made up for")
+        core.saved.scheduled?[profile.id.uuidString] = Date() - 2 * 60 * 60
+        core.runSchedules()
+        check(core.isScanning, "its scan starts when its time comes")
+        let scheduled = try await finished(core)
+        check(scheduled.title == "Elsewhere" && scheduled.kind == .profile && scheduled.deep && scheduled.outcome == .completed,
+              "it's recorded by its name (\(scheduled.title), \(scheduled.outcome.rawValue) \(scheduled.message ?? ""))")
+        check(core.openFindings.contains { $0.path == path("home/Elsewhere/plain.sh") }, "it finds what's there")
+        core.runSchedules()
+        check(!core.isScanning, "and doesn't start twice")
+        settings.protectsAutomatically = true
+        core.change(settings)
+        protector.stop()
+        core.onNotice = { _ in }
+        core.scanner.close()
+        core.engine.close()
+    }
+}
+#endif

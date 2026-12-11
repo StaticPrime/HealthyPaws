@@ -1,0 +1,85 @@
+import AppKit
+import HealthyPawsKit
+import os
+import PawsWire
+
+@MainActor
+final class HelperDelegate: NSObject, NSApplicationDelegate {
+    private var core: HelperCore!
+    private var server: HelperServer!
+    private var menuBar: MenuBar!
+    private var updates: HelperUpdates!
+    private var notices: Notices!
+    private var leaving: Task<Void, Never>?
+    private let log = Logger(subsystem: PawsIdentifiers.helper, category: "Helper")
+
+    /// HealthyPaws' app, which the Helper is inside.
+    static var app: URL {
+        (0 ..< 4).reduce(Bundle.main.bundleURL) { url, _ in url.deletingLastPathComponent() }
+    }
+
+    /// Opens the app at one of its pages.
+    static func open(_ page: String) {
+        guard let url = URL(string: "\(HelperNames.urlScheme)://\(page)") else { return }
+        NSWorkspace.shared.open([url], withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration())
+    }
+
+    static var supportFolder: URL {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("HealthyPaws", isDirectory: true)
+    }
+
+    func applicationDidFinishLaunching(_: Notification) {
+        #if DEBUG
+        if HelperSelfTest.run() { return }
+        #endif
+        do {
+            core = try HelperCore(folder: Self.supportFolder)
+        } catch {
+            log.fault("HealthyPaws couldn’t open its records: \(error.localizedDescription, privacy: .public)")
+            // Leaving as though all were well: launchd would only open it into the same trouble again.
+            exit(0)
+        }
+        server = HelperServer(core: core)
+        menuBar = MenuBar(core: core)
+        updates = HelperUpdates()
+        updates.onChange = { [weak self] in self?.core.updateAvailable = self?.updates.available }
+        updates.onInstall = { Self.open("update") }
+        core.checkForAppUpdates = { [weak self] in self?.updates.checkNow() }
+        core.onDefinitionsChecked = { [weak self] in self?.updates.look() }
+        menuBar.onCheckForUpdates = { [weak self] in self?.updates.checkNow() }
+        core.onChange = { [weak self] in self?.changed() }
+        notices = Notices(core: core)
+        core.onNotice = { [weak self] in self?.notices.tell($0) }
+        server.onClientsChanged = { [weak self] in self?.changed() }
+        server.start()
+        core.start()
+        updates.start()
+        if !core.settings.startAtLogin { leaveIfNobodyNeedsIt(after: 5) }
+        changed()
+    }
+
+    private func changed() {
+        server.push()
+        // With "Start at login" off, the paw shows only while HealthyPaws is being used.
+        let inUse = core.settings.startAtLogin || server.clientCount > 0 || core.isScanning
+        menuBar.refresh(visible: core.settings.showsMenuBarIcon && inUse)
+        if core.settings.startAtLogin || server.clientCount > 0 || core.isScanning {
+            leaving?.cancel()
+            leaving = nil
+        } else if leaving == nil {
+            leaveIfNobodyNeedsIt(after: 30)
+        }
+    }
+
+    /// Quits when "Start at login" is off and nothing is going on. launchd opens it again when the window connects.
+    private func leaveIfNobodyNeedsIt(after seconds: Double) {
+        leaving?.cancel()
+        leaving = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(seconds))
+            guard !Task.isCancelled, let self, !core.settings.startAtLogin, server.clientCount == 0,
+                  !core.isScanning else { return }
+            NSApp.terminate(nil)
+        }
+    }
+}

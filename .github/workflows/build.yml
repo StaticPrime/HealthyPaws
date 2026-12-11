@@ -1,0 +1,30 @@
+# Builds HealthyPaws and runs its package tests, for pull requests and when started by hand. The engines are built from
+# source, which takes a while. The build is signed to run on the build machine only: the programs aren't run there.
+name: Build
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: xcode-27
+    timeout-minutes: 120
+    steps:
+      - name: Check out
+        # actions/checkout v7.0.1, pinned to its commit.
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+
+      - name: Run the package's tests
+        run: swift test --package-path Packages/HealthyPawsKit
+
+      - name: Build the engines
+        run: Tools/build-engines.sh
+
+      - name: Build the app
+        run: |
+          xcodebuild -project HealthyPaws.xcodeproj -scheme HealthyPaws -configuration Release \
+            -derivedDataPath build/DerivedData ARCHS=arm64 build

@@ -1,0 +1,40 @@
+# Each week, looks for newer releases of what HealthyPaws' engines are built from, and keeps one issue listing them. A
+# security release of an engine should reach HealthyPaws within days.
+name: Release watch
+
+on:
+  schedule:
+    - cron: '17 7 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out
+        # actions/checkout v7.0.1, pinned to its commit.
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+
+      - name: Compare the pinned versions with the newest releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          found=$(Tools/check-releases.sh)
+          title="Newer engine releases are out"
+          number=$(gh issue list --state open --search "in:title \"$title\"" --json number --jq '.[0].number // empty')
+          if [ -z "$found" ]; then
+            echo "Everything is current."
+            [ -z "$number" ] || gh issue close "$number" --comment "Everything is current again."
+            exit 0
+          fi
+          body=$(printf 'Update the versions and checksums in Tools/build-engines.sh, then build, scan the test files and release.\n\n%s\n' "$(sed 's/^/- /' <<< "$found")")
+          if [ -z "$number" ]; then
+            gh issue create --title "$title" --body "$body"
+          elif [ "$(gh issue view "$number" --json body --jq .body)" != "$body" ]; then
+            gh issue edit "$number" --body "$body"
+            gh issue comment "$number" --body "$body"
+          fi

@@ -1,0 +1,379 @@
+import AppKit
+import HealthyPawsKit
+import Observation
+import PawsWire
+import UniformTypeIdentifiers
+
+/// What the editor is changing: one of the built-in scans, or one of the person's own.
+struct ScanDraft: Identifiable {
+    enum Subject { case system, deep, profile }
+
+    var subject: Subject
+    var profile: ScanProfile
+    var isNew = false
+    var id: UUID { profile.id }
+}
+
+/// What the window shows, as HealthyPaws Helper tells it, and what it asks the Helper to do.
+@Observable
+@MainActor
+final class AppModel {
+    enum Page: String, CaseIterable, Identifiable {
+        case home, scan, profiles, dogHouse = "dog-house", history, statistics, definitions
+
+        var id: Self { self }
+
+        var title: String {
+            switch self {
+            case .home: "Home"
+            case .scan: "Scan"
+            case .profiles: "Profiles"
+            case .statistics: "Statistics"
+            case .dogHouse: "Dog House"
+            case .history: "History"
+            case .definitions: "Definitions"
+            }
+        }
+
+        var symbol: String {
+            switch self {
+            case .home: "pawprint"
+            case .scan: "magnifyingglass"
+            case .profiles: "slider.horizontal.3"
+            case .statistics: "chart.bar"
+            case .dogHouse: "house"
+            case .history: "clock.arrow.circlepath"
+            case .definitions: "books.vertical"
+            }
+        }
+    }
+
+    enum SettingsTab: String { case general, scans, protection, notifications, dogHouse }
+
+    var page = Page.home
+    var settingsTab = SettingsTab.general
+    /// Set to have the window open Settings.
+    var wantsSettings = false
+    private(set) var snapshot: HelperSnapshot?
+    private(set) var dogHouse: [DogHouseItem] = []
+    private(set) var history = HistoryPage()
+    private(set) var helper = HelperRegistration.State.enabled
+    /// Something that went wrong, to say once.
+    var problem: String?
+    var showsFullDiskAccess = false
+    /// Files and folders gathered on the Scan page, waiting to be checked together.
+    private(set) var targets: [URL] = []
+    /// Whether they're to be checked with Deep Scan's types too.
+    var deepTargets = false
+    /// Findings unticked on the Scan page, which its buttons leave out. Kept here, so one unticked while a scan runs
+    /// stays unticked when it ends.
+    var leftOut: Set<UUID> = []
+    /// The scan whose settings are being edited.
+    var editing: ScanDraft?
+
+    let updater = AppUpdater()
+    /// Update Now is at work.
+    private(set) var isUpdatingNow = false
+    /// What it found about HealthyPaws itself.
+    private(set) var appLook: AppUpdater.Look?
+
+    @ObservationIgnored private let connection = HelperConnection()
+    @ObservationIgnored private var connecting: Task<Void, Never>?
+    @ObservationIgnored private var seenRevision = -1
+    @ObservationIgnored private var restarted = false
+    @ObservationIgnored private var accessRestart = Date.distantPast
+    /// Kept between runs: macOS may have the app quit and open again as Full Disk Access is given.
+    private static let awaitingAccess = "awaitingFullDiskAccess"
+    private static let fullDiskAccessPane =
+        URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles")!
+    @ObservationIgnored private var isSample = false
+
+    static let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
+
+    init() {
+        connection.onSnapshot = { [weak self] in self?.take($0) }
+        connection.onLost = { [weak self] in self?.connect(after: .seconds(1)) }
+    }
+
+    var health: Health? { snapshot.map { Health.of($0) } }
+    var openFindings: [Finding] { snapshot?.openFindings ?? [] }
+
+    var settings: PawsSettings {
+        get { snapshot?.settings ?? PawsSettings() }
+        set {
+            snapshot?.settings = newValue
+            perform(.change(newValue))
+        }
+    }
+
+    // MARK: Talking to the Helper
+
+    func start() {
+        guard !isSample else { return }
+        helper = HelperRegistration.register()
+        connect()
+    }
+
+    private func connect(after delay: Duration = .zero) {
+        connecting?.cancel()
+        connecting = Task { [weak self] in
+            var wait = delay
+            while !Task.isCancelled {
+                try? await Task.sleep(for: wait)
+                guard let self, !Task.isCancelled else { return }
+                if let reply = await connection.send(.watch), let snapshot = reply.snapshot {
+                    helper = .enabled
+                    let opening = self.snapshot == nil
+                    take(snapshot)
+                    if opening {
+                        restartForAccess()
+                        updateDefinitionsIfStale()
+                    }
+                    return
+                }
+                helper = HelperRegistration.register()
+                wait = .seconds(3)
+            }
+        }
+    }
+
+    /// Asks again how things stand, as the window comes forward: Full Disk Access may have been given meanwhile.
+    func refresh() {
+        guard !isSample, snapshot != nil else { return }
+        Task {
+            if let snapshot = await connection.send(.watch)?.snapshot {
+                take(snapshot)
+                restartForAccess()
+            }
+        }
+    }
+
+    /// As the window first opens: definitions not checked lately are brought up to date, and Home says so meanwhile.
+    private func updateDefinitionsIfStale() {
+        guard let definitions = snapshot?.definitions, !definitions.isUpdating,
+              definitions.versions == nil || (definitions.lastChecked ?? .distantPast) < Date() - 60 * 60 else { return }
+        perform(.updateDefinitions)
+    }
+
+    // MARK: Full Disk Access
+
+    func openFullDiskAccessSettings() {
+        UserDefaults.standard.set(true, forKey: Self.awaitingAccess)
+        NSWorkspace.shared.open(Self.fullDiskAccessPane)
+    }
+
+    func stopAwaitingFullDiskAccess() {
+        if UserDefaults.standard.bool(forKey: Self.awaitingAccess) {
+            UserDefaults.standard.removeObject(forKey: Self.awaitingAccess)
+        }
+    }
+
+    /// A Helper that was already running when Full Disk Access was given may not have it until it's opened again, so
+    /// coming back from System Settings does that.
+    private func restartForAccess() {
+        guard UserDefaults.standard.bool(forKey: Self.awaitingAccess), let snapshot, !snapshot.hasFullDiskAccess,
+              snapshot.scan == nil, Date().timeIntervalSince(accessRestart) > 10 else { return }
+        accessRestart = Date()
+        restartHelper()
+    }
+
+    private func take(_ new: HelperSnapshot) {
+        snapshot = new
+        // After an update, the Helper still running is the old one.
+        if !restarted, !new.version.isEmpty, new.version != Self.version, new.scan == nil {
+            restarted = true
+            restartHelper()
+        }
+        if new.revision != seenRevision {
+            seenRevision = new.revision
+            reloadRecords()
+        }
+        if !new.hasFullDiskAccess, !UserDefaults.standard.bool(forKey: "offeredFullDiskAccess") {
+            UserDefaults.standard.set(true, forKey: "offeredFullDiskAccess")
+            showsFullDiskAccess = true
+        }
+        if new.hasFullDiskAccess {
+            showsFullDiskAccess = false
+            stopAwaitingFullDiskAccess()
+        }
+    }
+
+    private func reloadRecords() {
+        Task {
+            if let items = await connection.send(.dogHouse)?.dogHouse { dogHouse = items }
+            if let records = await connection.send(.history)?.history { history = records }
+        }
+    }
+
+    /// Asks the Helper to do something, and says what went wrong if it did.
+    @discardableResult
+    func send(_ command: HelperCommand) async -> Bool {
+        guard !isSample else { return true }
+        guard let reply = await connection.send(command) else {
+            problem = "HealthyPaws Helper isn’t answering. Quit HealthyPaws and open it again."
+            return false
+        }
+        if let error = reply.error { problem = error }
+        return reply.error == nil
+    }
+
+    func perform(_ command: HelperCommand) {
+        Task { await send(command) }
+    }
+
+    /// Update Now: new virus definitions first, then a newer HealthyPaws if there is one.
+    func updateNow() {
+        guard !isUpdatingNow else { return }
+        isUpdatingNow = true
+        appLook = nil
+        Task {
+            await send(.updateDefinitions)
+            // Looked for even when the definitions failed: one says nothing about the other.
+            if !isSample { appLook = await updater.installIfNewer() }
+            isUpdatingNow = false
+        }
+    }
+
+    func restartHelper() {
+        Task {
+            if await send(.quit) {
+                try? await Task.sleep(for: .seconds(1))
+                connect()
+            }
+        }
+    }
+
+    // MARK: Scans
+
+    func scan(_ kind: ScanKind, paths: [String] = [], deep: Bool = false) {
+        page = .scan
+        perform(.startScan(ScanRequest(kind: kind, paths: paths, deep: deep)))
+    }
+
+    func scan(profile: ScanProfile) {
+        page = .scan
+        perform(.startScan(ScanRequest(kind: .profile, profile: profile.id)))
+    }
+
+    // MARK: Scan settings
+
+    /// Opens the settings of the System Scan or the Deep Scan.
+    func edit(_ kind: ScanKind) {
+        let deep = kind == .fullSystem
+        var profile = ScanProfile(name: kind.title, target: .wholeMac, types: deep ? settings.deepTypes : settings.systemTypes,
+                                  timing: deep ? settings.deepTiming : settings.systemTiming)
+        // The same every time, so the sheet isn't shown afresh.
+        profile.id = UUID(uuidString: deep ? "50415753-0000-0000-0000-000000000003" : "50415753-0000-0000-0000-000000000002")!
+        editing = ScanDraft(subject: deep ? .deep : .system, profile: profile)
+    }
+
+    func edit(_ profile: ScanProfile) { editing = ScanDraft(subject: .profile, profile: profile) }
+
+    func newProfile() {
+        editing = ScanDraft(subject: .profile, profile: ScanProfile(name: ""), isNew: true)
+    }
+
+    func save(_ draft: ScanDraft) {
+        var settings = settings
+        var profile = draft.profile
+        profile.name = profile.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        switch draft.subject {
+        case .system: (settings.systemTypes, settings.systemTiming) = (profile.types, profile.timing)
+        case .deep: (settings.deepTypes, settings.deepTiming) = (profile.types, profile.timing)
+        case .profile:
+            if let index = settings.profiles.firstIndex(where: { $0.id == profile.id }) {
+                settings.profiles[index] = profile
+            } else {
+                settings.profiles.append(profile)
+            }
+        }
+        self.settings = settings
+        editing = nil
+    }
+
+    func delete(_ profile: ScanProfile) { settings.profiles.removeAll { $0.id == profile.id } }
+
+    /// Checks files and folders at once: those dropped on the Dock icon or sent from Finder.
+    func scanFiles(_ urls: [URL]) {
+        let paths = urls.filter(\.isFileURL).map(\.path)
+        guard !paths.isEmpty else { return }
+        scan(.files, paths: paths)
+    }
+
+    /// Adds files and folders to the Scan page's list.
+    func gather(_ urls: [URL]) {
+        for url in urls where url.isFileURL && !targets.contains(where: { $0.path == url.path }) {
+            targets.append(url)
+        }
+        guard !targets.isEmpty else { return }
+        page = .scan
+        // The list takes the place of the last scan's results. What it found stays listed.
+        if snapshot?.result != nil {
+            snapshot?.result = nil
+            perform(.dismissResults)
+        }
+    }
+
+    func remove(target: URL) { targets.removeAll { $0 == target } }
+
+    func clearTargets() {
+        targets = []
+        deepTargets = false
+    }
+
+    /// Checks what's been gathered. The list is kept if the scan can't start.
+    func scanTargets() {
+        let request = ScanRequest(kind: .files, paths: targets.map(\.path), deep: deepTargets)
+        guard !request.paths.isEmpty else { return }
+        Task {
+            if await send(.startScan(request)) { clearTargets() }
+        }
+    }
+
+    /// Asks which files and folders to check, and adds them to the list.
+    func chooseFiles() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = true
+        panel.treatsFilePackagesAsDirectories = false
+        panel.message = "Choose files and folders to check."
+        panel.prompt = "Add"
+        guard panel.runModal() == .OK else { return }
+        gather(panel.urls)
+    }
+
+    // MARK: Opening
+
+    /// Files dropped on the Dock icon, and the pages the menu-bar paw asks for.
+    func open(_ urls: [URL]) {
+        let files = urls.filter(\.isFileURL)
+        if !files.isEmpty { scanFiles(files) }
+        for url in urls where url.scheme == HelperNames.urlScheme {
+            switch url.host() {
+            case "home": page = .home
+            case "results", "scan": page = .scan
+            case "profiles": page = .profiles
+            case "dog-house": page = .dogHouse
+            case "settings": showSettings(.general)
+            case "update": updater.install()
+            default: break
+            }
+        }
+    }
+
+    func showSettings(_ tab: SettingsTab) {
+        settingsTab = tab
+        wantsSettings = true
+    }
+
+    #if DEBUG
+    /// Shows made-up records, for pictures of the window. Nothing is asked of the Helper.
+    func show(sample: HelperSnapshot, dogHouse: [DogHouseItem], history: HistoryPage) {
+        isSample = true
+        snapshot = sample
+        self.dogHouse = dogHouse
+        self.history = history
+    }
+    #endif
+}
