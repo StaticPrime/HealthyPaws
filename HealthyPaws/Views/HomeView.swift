@@ -11,7 +11,7 @@ struct HomeView: View {
             VStack(spacing: 20) {
                 if let snapshot = model.snapshot {
                     hero(Health.of(snapshot), snapshot)
-                    if let protection = snapshot.protection { protectionCard(protection) }
+                    if let protection = snapshot.protection { protectionCard(protection, snapshot) }
                     if let health = snapshot.macHealth { healthCard(health) }
                     if let scan = model.history.scans.first { latestCard(scan) }
                     facts(snapshot)
@@ -78,8 +78,12 @@ struct HomeView: View {
         case .updatingDefinitions:
             working
         case .oldDefinitions:
-            button("Update Now", prominent: true) { model.updateNow() }
-                .disabled(model.isUpdatingNow)
+            UpToDateReader(model: model) { upToDate in
+                if !upToDate {
+                    button("Update Now", prominent: true) { model.updateNow() }
+                        .disabled(model.isUpdatingNow)
+                }
+            }
         case .protectionOff:
             button("Turn On", prominent: true) { model.settings.protectsAutomatically = true }
         case .appUpdate, .scanDue, .healthy:
@@ -119,25 +123,25 @@ struct HomeView: View {
         }
     }
 
-    private func protectionCard(_ protection: ProtectionStatus) -> some View {
-        Button { model.showSettings(.protection) } label: {
-            Card {
-                HStack(spacing: 14) {
-                    Image(systemName: protection.isOn ? "shield.lefthalf.filled" : "shield.slash")
-                        .font(.title)
-                        .foregroundStyle(protection.isOn ? Theme.accent : Theme.caution)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("Automatic Protection").font(.caption).foregroundStyle(Theme.textSecondary)
-                        Text(protection.isOn ? "On" : "Off").font(.title3.weight(.semibold))
-                        Text(detail(protection)).font(.caption).foregroundStyle(Theme.textSecondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    Spacer(minLength: 0)
-                    Image(systemName: "chevron.right").foregroundStyle(Theme.textSecondary)
+    private func protectionCard(_ protection: ProtectionStatus, _ snapshot: HelperSnapshot) -> some View {
+        Card {
+            HStack(spacing: 14) {
+                Image(systemName: protection.isOn ? "shield.lefthalf.filled" : "shield.slash")
+                    .font(.title)
+                    .foregroundStyle(protection.isOn ? Theme.accent : Theme.caution)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Automatic Protection").font(.caption).foregroundStyle(Theme.textSecondary)
+                    Text(protection.isOn ? "On" : "Off").font(.title3.weight(.semibold))
+                    Text(detail(protection)).font(.caption).foregroundStyle(Theme.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
+                // When there's nothing else to say, the button at the top is this one already.
+                if !snapshot.settings.protectsAutomatically, Health.of(snapshot) != .protectionOff {
+                    button("Turn On") { model.settings.protectsAutomatically = true }
                 }
             }
         }
-        .buttonStyle(.plain)
     }
 
     private func detail(_ protection: ProtectionStatus) -> String {
@@ -222,8 +226,10 @@ struct HomeView: View {
             }
             GridRow {
                 Button { model.page = .definitions } label: {
-                    fact("Virus definitions", definitionsTitle(snapshot.definitions),
-                         definitionsDetail(snapshot.definitions))
+                    UpToDateReader(model: model) { upToDate in
+                        fact("Virus definitions", definitionsTitle(snapshot.definitions, upToDate: upToDate),
+                             definitionsDetail(snapshot.definitions))
+                    }
                 }
                 .buttonStyle(.plain)
                 Button { model.page = .dogHouse } label: {
@@ -251,9 +257,10 @@ struct HomeView: View {
         }
     }
 
-    private func definitionsTitle(_ definitions: DefinitionsStatus) -> String {
+    private func definitionsTitle(_ definitions: DefinitionsStatus, upToDate: Bool) -> String {
         if definitions.isUpdating { return "Updating…" }
         guard definitions.isReady else { return "Not downloaded yet" }
+        if upToDate, definitions.error == nil { return "Everything is up to date" }
         return "Checked \(Words.ago(definitions.lastChecked).lowercased())"
     }
 

@@ -18,6 +18,7 @@ struct HealthyPawsApp: App {
             CommandGroup(after: .appInfo) {
                 Button("Check for Updates…") { delegate.model.perform(.checkForUpdates) }
             }
+            CommandGroup(replacing: .appSettings) { SettingsMenuItem() }
             CommandMenu("Scan") {
                 Button("Quick Scan") { delegate.model.scan(.quick) }
                     .keyboardShortcut("1", modifiers: [.command, .shift])
@@ -33,6 +34,18 @@ struct HealthyPawsApp: App {
         Settings {
             SettingsView(model: delegate.model)
         }
+        // Its menu item is the one above.
+        .commandsRemoved()
+    }
+}
+
+/// HealthyPaws ▸ Settings…, in place of the one the Settings scene brings, which macOS draws a gear beside.
+private struct SettingsMenuItem: View {
+    @Environment(\.openSettings) private var openSettings
+
+    var body: some View {
+        Button("Settings…") { openSettings() }
+            .keyboardShortcut(",")
     }
 }
 

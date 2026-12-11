@@ -50,7 +50,7 @@ final class AppModel {
         }
     }
 
-    enum SettingsTab: String { case general, scans, protection, notifications, dogHouse }
+    enum SettingsTab: String { case general, protection, notifications, dogHouse }
 
     /// The parts of the Mac Health page.
     enum HealthPart: CaseIterable {
@@ -93,6 +93,17 @@ final class AppModel {
     private(set) var isUpdatingNow = false
     /// What it found about HealthyPaws itself.
     private(set) var appLook: AppUpdater.Look?
+
+    /// Whether there's nothing for Update Now to get, so it isn't offered and the headings say so instead: the
+    /// definitions' server answered within the hour, and there's no newer HealthyPaws known of, or still to be asked about.
+    var isUpToDate: Bool {
+        guard let snapshot, !isUpdatingNow, !snapshot.definitions.isUpdating, snapshot.updateAvailable == nil,
+              snapshot.definitions.isFresh() else { return false }
+        return switch appLook {
+        case nil, .current?, .cannot?: true
+        case .newer?, .unanswered?: false
+        }
+    }
 
     @ObservationIgnored private let connection = HelperConnection()
     @ObservationIgnored private var connecting: Task<Void, Never>?

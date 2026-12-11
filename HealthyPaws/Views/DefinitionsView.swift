@@ -10,7 +10,7 @@ struct DefinitionsView: View {
         ScrollView {
             VStack(spacing: 12) {
                 if let snapshot = model.snapshot {
-                    status(snapshot.definitions)
+                    UpToDateReader(model: model) { status(snapshot.definitions, upToDate: $0) }
                     types(snapshot.definitions)
                     apple(snapshot.definitions)
                 } else {
@@ -24,7 +24,7 @@ struct DefinitionsView: View {
         }
     }
 
-    private func status(_ definitions: DefinitionsStatus) -> some View {
+    private func status(_ definitions: DefinitionsStatus, upToDate: Bool) -> some View {
         Card {
             HStack(spacing: 14) {
                 Image(systemName: definitions.error != nil ? "exclamationmark.triangle"
@@ -33,7 +33,7 @@ struct DefinitionsView: View {
                     .foregroundStyle(definitions.error != nil ? Theme.caution : Theme.accent)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(headline(definitions)).font(.title2.bold())
+                    Text(headline(definitions, upToDate: upToDate)).font(.title2.bold())
                     if let versions = definitions.versions {
                         Text(version(versions)).font(.caption).foregroundStyle(Theme.textSecondary)
                     }
@@ -49,9 +49,11 @@ struct DefinitionsView: View {
                 }
                 Spacer(minLength: 0)
                 if definitions.isUpdating || model.isUpdatingNow { ProgressView().controlSize(.small) }
-                Button("Update Now") { model.updateNow() }
-                    .controlSize(.large)
-                    .disabled(definitions.isUpdating || model.isUpdatingNow)
+                if !upToDate {
+                    Button("Update Now") { model.updateNow() }
+                        .controlSize(.large)
+                        .disabled(definitions.isUpdating || model.isUpdatingNow)
+                }
             }
         }
     }
@@ -66,9 +68,10 @@ struct DefinitionsView: View {
         }
     }
 
-    private func headline(_ definitions: DefinitionsStatus) -> String {
+    private func headline(_ definitions: DefinitionsStatus, upToDate: Bool) -> String {
         if definitions.isUpdating { return "Updating…" }
         guard definitions.isReady else { return "Not downloaded yet" }
+        if upToDate, definitions.error == nil { return "Everything is up to date" }
         return "Checked \(Words.ago(definitions.lastChecked).lowercased())"
     }
 

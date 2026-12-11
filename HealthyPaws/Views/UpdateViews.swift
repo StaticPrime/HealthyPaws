@@ -19,6 +19,19 @@ struct UpdateBanner: View {
     }
 }
 
+/// Tells its content whether there's nothing to update, and asks again each minute, so that what's said of it, and
+/// Update Now, change by themselves as the hour since the last check runs out.
+struct UpToDateReader<Content: View>: View {
+    let model: AppModel
+    @ViewBuilder var content: (Bool) -> Content
+
+    var body: some View {
+        TimelineView(.periodic(from: model.snapshot?.definitions.lastSucceeded ?? .now, by: 60)) { _ in
+            content(model.isUpToDate)
+        }
+    }
+}
+
 /// How an update is getting on.
 struct UpdateSheet: View {
     let updater: AppUpdater

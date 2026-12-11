@@ -80,6 +80,7 @@ enum Snapshots {
                                               counts: ["mac": 36781, "windows": 3_329_945, "documents": 187_250, "linux": 38601,
                                                        "web": 15868, "mobile": 14338, "email": 2261, "media": 850, "other": 2228],
                                               appleVersion: "5377", appleRules: 591, lastChecked: now - 3000, lastUpdated: now - 40000)
+        ready.definitions.lastSucceeded = now - 3000
         ready.lastSystemScan = now - 4000
         ready.lastFullScan = now - 3 * 86400
         ready.dogHouseCount = 3
@@ -167,7 +168,6 @@ enum Snapshots {
         all.append(Shot(name: "history", snapshot: ready, page: .history))
         all.append(Shot(name: "full-disk-access", snapshot: new, sheet: true, size: NSSize(width: 560, height: 360)))
         all.append(Shot(name: "settings-general", snapshot: ready, tab: .general, size: NSSize(width: 560, height: 520)))
-        all.append(Shot(name: "settings-scans", snapshot: ready, tab: .scans, size: NSSize(width: 560, height: 520)))
         all.append(Shot(name: "settings-protection", snapshot: ready, tab: .protection, size: NSSize(width: 560, height: 520)))
         all.append(Shot(name: "settings-notifications", snapshot: ready, tab: .notifications, size: NSSize(width: 560, height: 520)))
         all.append(Shot(name: "about", snapshot: ready, about: true, size: NSSize(width: 360, height: 460)))

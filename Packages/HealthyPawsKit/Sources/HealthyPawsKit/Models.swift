@@ -291,4 +291,11 @@ public struct DefinitionsStatus: Codable, Sendable, Equatable {
 
     /// Whether there are virus definitions to scan with yet.
     public var isReady: Bool { versions != nil }
+
+    /// Whether the definitions' server answered so lately that it isn't to be asked again yet. A check that failed
+    /// doesn't count, and with no definitions there's always reason to ask.
+    public func isFresh(now: Date = Date()) -> Bool {
+        guard isReady, let lastSucceeded else { return false }
+        return abs(now.timeIntervalSince(lastSucceeded)) < 60 * 60
+    }
 }

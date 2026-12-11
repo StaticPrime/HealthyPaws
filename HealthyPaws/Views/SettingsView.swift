@@ -12,9 +12,6 @@ struct SettingsView: View {
             general
                 .tabItem { Label("General", systemImage: "gearshape") }
                 .tag(AppModel.SettingsTab.general)
-            scans
-                .tabItem { Label("Scans", systemImage: "magnifyingglass") }
-                .tag(AppModel.SettingsTab.scans)
             protection
                 .tabItem { Label("Protection", systemImage: "shield.lefthalf.filled") }
                 .tag(AppModel.SettingsTab.protection)
@@ -59,32 +56,7 @@ struct SettingsView: View {
         .formStyle(.grouped)
     }
 
-    private var scans: some View {
-        Form {
-            Section("Scans") {
-                Text("What each scan checks for is on the Definitions page. Schedules and your own scans are on the Profiles page.")
-                    .font(.caption).foregroundStyle(Theme.textSecondary)
-                HStack {
-                    Button("Open Definitions") { show(.definitions) }
-                    Button("Open Profiles") { show(.profiles) }
-                }
-            }
-            Section("What gets checked") {
-                Toggle("Network drives", isOn: setting(\.scansNetworkDisks))
-                Toggle(isOn: setting(\.scansEveryFileType)) {
-                    Text("Every file type")
-                    Text("Photos, video, music and other files that can’t carry Mac threats too. Slower.")
-                }
-            }
-            exclusions
-        }
-        .formStyle(.grouped)
-    }
-
-    private func show(_ page: AppModel.Page) {
-        model.page = page
-        openWindow(id: "main")
-    }
+    // MARK: Protection
 
     private var exclusions: some View {
         Section("Never check") {
@@ -105,12 +77,10 @@ struct SettingsView: View {
         }
     }
 
-    // MARK: Protection
-
     private var protection: some View {
         let status = model.snapshot?.protection
         return Form {
-            Section {
+            Section("What gets checked") {
                 Toggle(isOn: setting(\.protectsAutomatically)) {
                     Text("Check new and changed files as they arrive")
                     Text("What the virus definitions or Apple’s rules recognise goes straight to the Dog House. Nothing is deleted.")
@@ -120,6 +90,11 @@ struct SettingsView: View {
                     Text("Windows and other threats too. Uses more memory.")
                 }
                 .disabled(!model.settings.protectsAutomatically)
+                Toggle("Network drives", isOn: setting(\.scansNetworkDisks))
+                Toggle(isOn: setting(\.scansEveryFileType)) {
+                    Text("Every file type")
+                    Text("Photos, video, music and other files that can’t carry Mac threats too. Slower.")
+                }
             }
             if let status, status.isOn {
                 Section("Web browsers") {

@@ -81,20 +81,13 @@ struct AboutView: View {
     }
 }
 
-/// What HealthyPaws is built on, and where its source and licences are.
+/// What HealthyPaws is built on.
 private struct Credits: View {
     var body: some View {
         VStack(spacing: 2) {
             Text("The scanner and definitions updater are under GPL v2 or later.")
             Text("It scans with ClamAV, by Cisco Talos, and YARA-X, by VirusTotal,")
             Text("using Cisco’s virus definitions and macOS’s malware rules.")
-            HStack(spacing: 14) {
-                Link("Source Code", destination: URL(string: "https://github.com/StaticPrime/HealthyPaws")!)
-                Link("Licences", destination: URL(string: "https://github.com/StaticPrime/HealthyPaws/blob/main/LICENSING.md")!)
-                Link("pugglesoft.com", destination: URL(string: "https://pugglesoft.com")!)
-            }
-            .foregroundStyle(Theme.accentText)
-            .padding(.top, 6)
         }
         .font(.system(size: 10))
         .foregroundStyle(.secondary)

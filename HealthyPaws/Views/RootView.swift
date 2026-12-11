@@ -14,16 +14,6 @@ struct RootView: View {
                         .tag(page)
                 }
             }
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                Button { openSettings() } label: {
-                    Label("Settings", systemImage: "gearshape")
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .padding(.horizontal, 18)
-                .padding(.vertical, 12)
-            }
             .navigationSplitViewColumnWidth(min: 170, ideal: 190, max: 260)
         } detail: {
             VStack(spacing: 0) {

@@ -42,6 +42,22 @@ struct HealthTests {
         #expect(Health.of(snapshot, now: now).mood == .alarm)
     }
 
+    @Test("The definitions' server isn't asked again within an hour of answering: catches a failed check, or definitions gone missing, holding Update Now back")
+    func freshForAnHour() {
+        var definitions = healthy.definitions
+        #expect(!definitions.isFresh(now: now))
+        // A check that got no answer leaves nothing to wait for.
+        (definitions.lastChecked, definitions.error) = (now, "offline")
+        #expect(!definitions.isFresh(now: now))
+        definitions.lastSucceeded = now.addingTimeInterval(-3599)
+        #expect(definitions.isFresh(now: now))
+        definitions.lastSucceeded = now.addingTimeInterval(-3600)
+        #expect(!definitions.isFresh(now: now))
+        definitions.lastSucceeded = now
+        definitions.versions = nil
+        #expect(!definitions.isFresh(now: now))
+    }
+
     @Test("One scan is asked for at a time, Quick before System before Deep: catches three being listed at once")
     func oneAtATime() {
         var snapshot = healthy
