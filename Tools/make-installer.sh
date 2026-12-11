@@ -1,7 +1,7 @@
 #!/bin/bash
 # Builds build/HealthyPaws.pkg, an installer that puts HealthyPaws.app in /Applications for all users, and beside it
-# build/HealthyPaws.dSYM.zip (debug symbols, for reading crash reports from that build) and build/Sources (the source
-# archives of what the engines are built from, which a release carries).
+# build/HealthyPaws.dSYM.zip (debug symbols, for reading crash reports from that build) and build/ReleaseSources (the
+# source archives of what the engines are built from, which a release carries).
 #
 #   Tools/make-installer.sh
 #
@@ -25,7 +25,8 @@ cd "$(dirname "$0")/.."
 WORK="$PWD/build/Installer"
 OUTPUT="$PWD/build/HealthyPaws.pkg"
 SYMBOLS="$PWD/build/HealthyPaws.dSYM.zip"
-SOURCES="$PWD/build/Sources"
+# Not build/Sources: the Mac's disk ignores case, so that is build/sources, the folder the engines are built in.
+SOURCES="$PWD/build/ReleaseSources"
 SCRIPTS="$PWD/Installer/scripts"
 fail() { echo "make-installer: $*" >&2; exit 1; }
 

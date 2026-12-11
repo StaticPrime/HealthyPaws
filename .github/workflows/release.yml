@@ -132,7 +132,7 @@ jobs:
         run: |
           gh release create "$GITHUB_REF_NAME" build/HealthyPaws.pkg build/update.json \
             "build/HealthyPaws.dSYM.zip#HealthyPaws.dSYM.zip (debug symbols, for reading crash reports)" \
-            build/Sources/* \
+            build/ReleaseSources/* \
             --verify-tag --latest --generate-notes --title "HealthyPaws $VERSION"
 
       - name: Remove the signing keychain and key
