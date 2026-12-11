@@ -43,6 +43,7 @@ struct IntegrationsView: View {
             }
         }
         .formStyle(.grouped)
+        .scrollContentBackground(.hidden)
         .task { await model.loadIntegrations() }
     }
 

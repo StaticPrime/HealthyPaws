@@ -121,7 +121,7 @@ private struct ChooseScanView: View {
                                isOn: Bindable(model).deepTargets)
                         Spacer()
                         Button("Start Scan") { model.scanTargets() }
-                            .buttonStyle(.borderedProminent)
+                            .glassButton(prominent: true)
                             .controlSize(.large)
                             .keyboardShortcut(.defaultAction)
                     }
@@ -244,6 +244,7 @@ private struct LiveScanView: View {
             Button("Hide") { model.page = .home }
                 .help("The scan carries on, and the paw in the menu bar shows how far it is.")
         }
+        .glassButton()
     }
 
     private var isSniffing: Bool { scan.pause == nil && !scan.stopping }

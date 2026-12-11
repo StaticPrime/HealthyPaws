@@ -53,6 +53,7 @@ struct DefinitionsView: View {
                 if definitions.isUpdating || model.isUpdatingNow { ProgressView().controlSize(.small) }
                 if !upToDate {
                     Button("Update Now") { model.updateNow() }
+                        .glassButton()
                         .controlSize(.large)
                         .disabled(definitions.isUpdating || model.isUpdatingNow)
                 }

@@ -23,7 +23,7 @@ struct RootView: View {
                 page
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            .background(Theme.canvas)
+            .glassBackdrop()
             .navigationTitle(model.page.title)
             .toolbar {
                 ToolbarItemGroup(placement: .primaryAction) {
@@ -120,8 +120,7 @@ struct Card<Content: View>: View {
         content
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(16)
-            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Theme.divider))
+            .glassPanel()
     }
 }
 

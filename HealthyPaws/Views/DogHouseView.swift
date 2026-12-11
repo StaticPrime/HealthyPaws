@@ -96,5 +96,6 @@ struct DogHouseView: View {
             }
         }
         .onDeleteCommand { deleting = chosen }
+        .scrollContentBackground(.hidden)
     }
 }

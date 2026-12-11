@@ -55,6 +55,7 @@ struct HistoryView: View {
             TableColumn("Took") { Text(Words.duration($0.finishedAt.timeIntervalSince($0.startedAt))) }
         }
         .overlay { if model.history.scans.isEmpty { empty("No scans yet", "magnifyingglass") } }
+        .scrollContentBackground(.hidden)
     }
 
     private var found: some View {
@@ -65,6 +66,7 @@ struct HistoryView: View {
             TableColumn("What happened") { Text(happened($0)) }
         }
         .overlay { if model.history.findings.isEmpty { empty("Nothing has been found", "checkmark.circle") } }
+        .scrollContentBackground(.hidden)
     }
 
     private var allowed: some View {
@@ -78,6 +80,7 @@ struct HistoryView: View {
             if !ids.isEmpty { Button("Stop Allowing") { stopAllowing(ids) } }
         }
         .overlay { if model.history.allowed.isEmpty { empty("Nothing is always allowed", "hand.raised") } }
+        .scrollContentBackground(.hidden)
     }
 
     private func empty(_ title: String, _ symbol: String) -> some View {

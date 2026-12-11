@@ -26,6 +26,7 @@ struct SettingsView: View {
                 .tag(AppModel.SettingsTab.integrations)
         }
         .frame(width: 560, height: 520)
+        .glassBackdrop()
         .tint(Theme.accent)
         .disabled(model.snapshot == nil)
     }
@@ -57,6 +58,7 @@ struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
+        .scrollContentBackground(.hidden)
     }
 
     // MARK: Protection
@@ -148,6 +150,7 @@ struct SettingsView: View {
             exclusions
         }
         .formStyle(.grouped)
+        .scrollContentBackground(.hidden)
     }
 
     private func addWatched() {
@@ -181,6 +184,7 @@ struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
+        .scrollContentBackground(.hidden)
     }
 
     private func addExclusions() {
@@ -208,5 +212,6 @@ struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
+        .scrollContentBackground(.hidden)
     }
 }

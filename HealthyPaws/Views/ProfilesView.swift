@@ -150,12 +150,13 @@ struct ScanEditor: View {
                 when
             }
             .formStyle(.grouped)
+            .scrollContentBackground(.hidden)
             Divider()
             HStack {
                 Spacer()
                 Button("Cancel") { model.editing = nil }.keyboardShortcut(.cancelAction)
                 Button("Save") { model.save(draft) }
-                    .buttonStyle(.borderedProminent)
+                    .glassButton(prominent: true)
                     .keyboardShortcut(.defaultAction)
                     .disabled(!isReady)
             }

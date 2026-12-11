@@ -45,7 +45,7 @@ struct ResultsView: View {
             account.multilineTextAlignment(.center)
             if stoleSomething { StealerAdviceView(isOpen: true).frame(maxWidth: 520) }
             Button("Done") { done() }
-                .buttonStyle(.borderedProminent)
+                .glassButton(prominent: true)
                 .controlSize(.large)
                 .keyboardShortcut(.defaultAction)
                 .padding(.top, 8)
@@ -222,10 +222,12 @@ struct FindingsList: View {
             if working { ProgressView().controlSize(.small) }
             if !findings.isEmpty { choices }
         }
+        .glassButton()
         .controlSize(.large)
         .disabled(working)
-        .padding(16)
-        .background(.bar)
+        .padding(12)
+        .glassPanel(radius: 24)
+        .padding(12)
     }
 
     /// What to do about the threats that are ticked.
@@ -243,7 +245,7 @@ struct FindingsList: View {
             act(canCutOff && cutsOff ? [.cutOff(findings: chosen), .moveToDogHouse(findings: chosen)]
                 : [.moveToDogHouse(findings: chosen)])
         }
-            .buttonStyle(.borderedProminent)
+            .glassButton(prominent: true)
             .keyboardShortcut(done == nil ? nil : .defaultAction)
             .disabled(chosen.isEmpty)
     }

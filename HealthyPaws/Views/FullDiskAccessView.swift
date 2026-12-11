@@ -32,7 +32,7 @@ struct FullDiskAccessView: View {
                     NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL])
                 }
                 Button("Open System Settings") { model.openFullDiskAccessSettings() }
-                    .buttonStyle(.borderedProminent)
+                    .glassButton(prominent: true)
                     .keyboardShortcut(.defaultAction)
             }
         }

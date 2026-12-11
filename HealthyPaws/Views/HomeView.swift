@@ -120,11 +120,7 @@ struct HomeView: View {
     }
 
     @ViewBuilder private func button(_ title: String, prominent: Bool = false, action: @escaping () -> Void) -> some View {
-        if prominent {
-            Button(title, action: action).buttonStyle(.borderedProminent).controlSize(.large)
-        } else {
-            Button(title, action: action).controlSize(.large)
-        }
+        Button(title, action: action).glassButton(prominent: prominent).controlSize(.large)
     }
 
     private func protectionCard(_ protection: ProtectionStatus, _ snapshot: HelperSnapshot) -> some View {

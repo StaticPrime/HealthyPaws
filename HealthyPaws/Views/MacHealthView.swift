@@ -65,6 +65,7 @@ struct MacHealthView: View {
                     ProgressView().controlSize(.small).accessibilityLabel("Checking")
                 } else {
                     Button("Check Now") { model.perform(.checkHealth) }
+                        .glassButton()
                         .controlSize(.large)
                         .disabled(model.snapshot == nil)
                 }
