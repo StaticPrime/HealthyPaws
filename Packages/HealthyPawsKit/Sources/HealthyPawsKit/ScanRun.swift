@@ -69,6 +69,8 @@ public final class ScanRun: @unchecked Sendable {
     public let setup: Setup
     private let checker: FileChecker
     private let cache: ScanCache
+    /// The name a passed-over file is remembered under, for these definition types.
+    private let passedKey: String
     private let isAllowed: @Sendable (_ hash: String) -> Bool
     private let found: @Sendable (Finding) -> Void
     private let condition = NSCondition()
@@ -88,6 +90,7 @@ public final class ScanRun: @unchecked Sendable {
         self.setup = setup
         self.checker = checker
         self.cache = cache
+        passedKey = "passed-" + setup.types.map(\.rawValue).sorted().joined(separator: ",")
         self.isAllowed = isAllowed
         self.found = found
         slots = DispatchSemaphore(value: setup.width)
@@ -227,8 +230,11 @@ public final class ScanRun: @unchecked Sendable {
         if remembering { early.insert(key) }
         with { $0.visited += 1 }
         guard info.st_mode & S_IFMT == S_IFREG, info.st_size > 5 else { return }
-        if cache.isClean(ScanCache.Identity(info), keys: setup.keys) {
-            return with { $0.progress.unchanged += 1 }
+        let mark = passedOverMark(path)
+        switch cache.verdict(ScanCache.Identity(info), keys: setup.keys, passing: mark) {
+        case .clean: return with { $0.progress.unchanged += 1 }
+        case .passedOver: return
+        case .unknown: break
         }
 
         let descriptor = open(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
@@ -242,13 +248,15 @@ public final class ScanRun: @unchecked Sendable {
         let content = Self.wrapped(path, descriptor, opened.st_size)
         if let content {
             guard CacheEntry.isChecked(content, of: descriptor, types: setup.types, everyFileType: setup.everyFileType)
-            else { return }
+            else { return cache.markPassedOver(ScanCache.Identity(opened), as: mark) }
             guard content.count <= setup.maximumSize else { return with { $0.tooLarge += 1 } }
             guard let copy = CacheEntry.copy(content, of: descriptor) else { return with { $0.unreadable += 1 } }
             checked = copy
         } else {
-            guard Self.kind(of: descriptor, size: opened.st_size, name: name, mode: opened.st_mode)
-                .isChecked(types: setup.types, everyFileType: setup.everyFileType) else { return }
+            guard let kind = Self.kind(of: descriptor, size: opened.st_size, name: name, mode: opened.st_mode)
+            else { return with { $0.unreadable += 1 } }
+            guard kind.isChecked(types: setup.types, everyFileType: setup.everyFileType)
+            else { return cache.markPassedOver(ScanCache.Identity(opened), as: mark) }
             guard opened.st_size <= setup.maximumSize else { return with { $0.tooLarge += 1 } }
         }
 
@@ -276,8 +284,21 @@ public final class ScanRun: @unchecked Sendable {
         if let content = wrapped(path, descriptor, info.st_size) {
             return CacheEntry.isChecked(content, of: descriptor, types: types, everyFileType: everyFileType)
         }
-        return kind(of: descriptor, size: info.st_size, name: (path as NSString).lastPathComponent, mode: info.st_mode)
-            .isChecked(types: types, everyFileType: everyFileType)
+        let kind = kind(of: descriptor, size: info.st_size, name: (path as NSString).lastPathComponent, mode: info.st_mode)
+        return kind?.isChecked(types: types, everyFileType: everyFileType) ?? false
+    }
+
+    /// What a file that's of no kind this scan reads is remembered by. It holds for the same definition types and the
+    /// same version of HealthyPaws, which between them decide the kinds read, and the same name, which can say what kind
+    /// a file is. Nothing is passed over when every file type is scanned.
+    private func passedOverMark(_ path: String) -> ScanCache.Keys {
+        if setup.everyFileType { return [:] }
+        var name: UInt64 = 0xcbf2_9ce4_8422_2325
+        for byte in path.utf8.reversed() {
+            if byte == UInt8(ascii: "/") { break }
+            name = (name ^ UInt64(byte)) &* 0x100_0000_01b3
+        }
+        return [passedKey: "\(setup.keys["app"] ?? "").\(String(name, radix: 16))"]
     }
 
     /// Where the content is, when the file is a browser's cache entry that wraps it: that's what's checked.
@@ -285,10 +306,12 @@ public final class ScanRun: @unchecked Sendable {
         CacheEntry.isWrapped(path) ? CacheEntry.content(of: descriptor, size: size) : nil
     }
 
-    private static func kind(of descriptor: Int32, size: off_t, name: String, mode: mode_t) -> FileKind {
+    /// Nil when the file can't be read.
+    private static func kind(of descriptor: Int32, size: off_t, name: String, mode: mode_t) -> FileKind? {
         var head = [UInt8](repeating: 0, count: FileKind.headLength)
         let read = pread(descriptor, &head, head.count, 0)
-        head.removeLast(head.count - max(0, read))
+        guard read >= 0 else { return nil }
+        head.removeLast(head.count - read)
         var tail: [UInt8] = []
         if size >= 512 {
             tail = [UInt8](repeating: 0, count: 512)

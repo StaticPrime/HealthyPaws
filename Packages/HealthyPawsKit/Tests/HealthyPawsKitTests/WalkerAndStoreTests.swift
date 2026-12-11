@@ -91,6 +91,24 @@ struct WalkerAndStoreTests {
         #expect(!cache.isClean(changed, keys: ["windows": "w"]))
     }
 
+    @Test("What was passed over is forgotten when too much of it piles up; what was found clean is kept")
+    func limit() throws {
+        let folder = try TemporaryFolder()
+        let database = folder.url.appendingPathComponent("cache.sqlite")
+        let passed = ScanCache.Identity(device: 1, inode: 1, size: 10, modified: 1, changed: 1)
+        let clean = ScanCache.Identity(device: 1, inode: 2, size: 10, modified: 1, changed: 1)
+        let mark = ["passed-mac": "1"]
+        var cache = try ScanCache(file: database)
+        cache.markPassedOver(passed, as: mark)
+        cache.markClean(clean, keys: ["mac": "a"])
+        cache.flush()
+        cache = try ScanCache(file: database, limit: 2)
+        #expect(cache.verdict(passed, keys: ["mac": "a"], passing: mark) == .passedOver)
+        cache = try ScanCache(file: database, limit: 1)
+        #expect(cache.verdict(passed, keys: ["mac": "a"], passing: mark) == .unknown)
+        #expect(cache.verdict(clean, keys: ["mac": "a"], passing: mark) == .clean)
+    }
+
     private func finding(_ path: String, scan: UUID = UUID()) -> Finding {
         Finding(scanID: scan, path: path, name: "Osx.Test-1", source: .definitions, date: Date())
     }

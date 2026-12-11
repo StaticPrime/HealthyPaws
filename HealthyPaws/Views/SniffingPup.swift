@@ -12,63 +12,139 @@ struct SniffingPup: View {
     var width: CGFloat = 230
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var latest = ""
-    @State private var files = ["pdf", "dmg", "zip", "pkg", "txt"].enumerated().map { PassingFile(id: $0.offset, kind: $0.element) }
 
+    var body: some View {
+        PupStage(current: current, isMoving: isSniffing && !reduceMotion)
+            .frame(width: width, height: width * PupStageView.canvas.height / PupStageView.canvas.width)
+            .accessibilityHidden(true)
+    }
+}
+
+private struct PupStage: NSViewRepresentable {
+    let current: String
+    let isMoving: Bool
+
+    func makeNSView(context: Context) -> PupStageView { PupStageView() }
+
+    func updateNSView(_ view: PupStageView, context: Context) {
+        view.current = current
+        view.isMoving = isMoving
+    }
+}
+
+/// The pup and the files as Core Animation layers. The system animates them by itself, so the app does no drawing of
+/// its own: it only wakes to send the next file along.
+private final class PupStageView: NSView {
     // In the animation's own pixels.
-    private static let canvas = CGSize(width: 404, height: 318)
+    static let canvas = CGSize(width: 404, height: 318)
     private static let nose: CGFloat = 238
     private static let fileTop: CGFloat = 254
     private static let fileSize: CGFloat = 62
     private static let gap: CGFloat = 68
 
-    private var moving: Bool { isSniffing && !reduceMotion }
-    private var scale: CGFloat { width / Self.canvas.width }
+    var current = ""
+    var isMoving = false {
+        didSet { if isMoving != oldValue { refresh() } }
+    }
 
-    var body: some View {
-        ZStack(alignment: .topLeading) {
-            TimelineView(.animation(minimumInterval: 1 / 15, paused: !moving)) { timeline in
-                if let frame = SniffingFrames.shared.frame(at: moving ? timeline.date : nil) {
-                    Image(decorative: frame, scale: 1)
-                        .resizable()
-                        .interpolation(.high)
-                        .frame(width: CGFloat(frame.width) * scale, height: CGFloat(frame.height) * scale)
-                }
-            }
-            // The first has just been sniffed and the last is on its way: neither shows.
-            ForEach(Array(files.enumerated()), id: \.element.id) { place, file in
-                Image(nsImage: file.icon)
-                    .resizable()
-                    .frame(width: Self.fileSize * scale, height: Self.fileSize * scale)
-                    .offset(x: (Self.nose + CGFloat(place - 1) * Self.gap - Self.fileSize / 2) * scale, y: Self.fileTop * scale)
-                    .opacity(place == 0 || place == files.count - 1 ? 0 : 1)
-            }
+    private let stage = CALayer()
+    private let pup = CALayer()
+    /// In order along the ground. The first has just been sniffed and the last is on its way: neither shows.
+    private var files: [CALayer] = []
+    private var timer: Timer?
+
+    override var isFlipped: Bool { true }
+
+    init() {
+        super.init(frame: .zero)
+        wantsLayer = true
+        stage.anchorPoint = .zero
+        stage.bounds = CGRect(origin: .zero, size: Self.canvas)
+        layer?.addSublayer(stage)
+        if let first = SniffingFrames.shared.images.first {
+            pup.frame = CGRect(x: 0, y: 0, width: first.width, height: first.height)
+            pup.contents = first
+            pup.minificationFilter = .trilinear
+            stage.addSublayer(pup)
         }
-        .frame(width: width, height: Self.canvas.height * scale, alignment: .topLeading)
-        .accessibilityHidden(true)
-        .onChange(of: current, initial: true) { latest = current }
-        .task(id: moving) {
-            while moving, !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(1.1))
-                if !Task.isCancelled { withAnimation(.easeInOut(duration: 0.5)) { bringNext() } }
-            }
+        for (place, kind) in ["pdf", "dmg", "zip", "pkg", "txt"].enumerated() {
+            let file = CALayer()
+            file.bounds = CGRect(x: 0, y: 0, width: Self.fileSize, height: Self.fileSize)
+            file.minificationFilter = .trilinear
+            file.contents = Self.icon(kind)
+            files.append(file)
+            stage.addSublayer(file)
+            put(file, at: place)
         }
+    }
+
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    override func layout() {
+        super.layout()
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        let scale = bounds.width / Self.canvas.width
+        stage.setAffineTransform(CGAffineTransform(scaleX: scale, y: scale))
+        stage.position = .zero
+        CATransaction.commit()
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        refresh()
+    }
+
+    /// Starts or stops the pup and the files. Out of a window, nothing runs.
+    private func refresh() {
+        timer?.invalidate()
+        timer = nil
+        pup.removeAnimation(forKey: "sniffing")
+        guard isMoving, window != nil else { return }
+        let frames = SniffingFrames.shared
+        if let length = frames.ends.last, length > 0 {
+            let animation = CAKeyframeAnimation(keyPath: "contents")
+            animation.values = frames.images
+            animation.keyTimes = ([0] + frames.ends).map { NSNumber(value: $0 / length) }
+            animation.calculationMode = .discrete
+            animation.duration = length
+            animation.repeatCount = .infinity
+            pup.add(animation, forKey: "sniffing")
+        }
+        let next = Timer(timeInterval: 1.1, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.bringNext() }
+        }
+        RunLoop.main.add(next, forMode: .common)
+        timer = next
+    }
+
+    private func put(_ file: CALayer, at place: Int) {
+        file.position = CGPoint(x: Self.nose + CGFloat(place - 1) * Self.gap, y: Self.fileTop + Self.fileSize / 2)
+        file.opacity = place == 0 || place == 4 ? 0 : 1
     }
 
     private func bringNext() {
-        let next = PassingFile(id: (files.last?.id ?? 0) + 1, kind: (latest as NSString).pathExtension)
-        files = files.dropFirst() + [next]
+        // The one just sniffed goes round to the far end, unseen, as the kind being checked now.
+        let file = files.removeFirst()
+        files.append(file)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        file.contents = Self.icon((current as NSString).pathExtension)
+        put(file, at: files.count - 1)
+        CATransaction.commit()
+
+        CATransaction.begin()
+        CATransaction.setAnimationDuration(0.5)
+        CATransaction.setAnimationTimingFunction(CAMediaTimingFunction(name: .easeInEaseOut))
+        for (place, file) in files.dropLast().enumerated() { put(file, at: place) }
+        CATransaction.commit()
     }
-}
 
-/// A file on its way to the pup's nose. Only its icon, which comes from its kind: the file itself isn't opened.
-private struct PassingFile {
-    let id: Int
-    let icon: NSImage
-
-    init(id: Int, kind: String) {
-        self.id = id
-        icon = NSWorkspace.shared.icon(for: UTType(filenameExtension: kind) ?? .data)
+    /// A file's icon comes from its kind: the file itself isn't opened.
+    private static func icon(_ kind: String) -> CGImage? {
+        var size = CGRect(x: 0, y: 0, width: 128, height: 128)
+        return NSWorkspace.shared.icon(for: UTType(filenameExtension: kind) ?? .data)
+            .cgImage(forProposedRect: &size, context: nil, hints: nil)
     }
 }
 
@@ -76,9 +152,9 @@ private struct PassingFile {
 private struct SniffingFrames {
     static let shared = SniffingFrames()
 
-    private var images: [CGImage] = []
+    private(set) var images: [CGImage] = []
     /// When each frame gives way to the next, from the start of the loop.
-    private var ends: [TimeInterval] = []
+    private(set) var ends: [TimeInterval] = []
 
     private init() {
         guard let url = Bundle.main.url(forResource: "Sniffing", withExtension: "gif"),
@@ -91,12 +167,5 @@ private struct SniffingFrames {
             images.append(image)
             ends.append((ends.last ?? 0) + (gif?[kCGImagePropertyGIFDelayTime] as? Double ?? 0.1))
         }
-    }
-
-    /// The frame showing at a time; with none, the first, where the pup has its nose down.
-    func frame(at date: Date?) -> CGImage? {
-        guard let date, let length = ends.last, length > 0 else { return images.first }
-        let time = date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: length)
-        return images[ends.firstIndex { time < $0 } ?? 0]
     }
 }

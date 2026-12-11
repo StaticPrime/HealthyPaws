@@ -86,6 +86,29 @@ struct ScanRunTests {
         #expect(third.record.unchanged == 0 && third.record.checked == 3)
     }
 
+    @Test("A file of no kind that's read is remembered, until it or what's read changes")
+    func passedOver() throws {
+        let folder = try TemporaryFolder()
+        try folder.write("page.html", "<html>BAD-DEFINITION</html>")
+        let checker = FakeChecker(), cache = try ScanCache(file: nil)
+        let root = folder.url.resolvingSymlinksInPath().path
+        var info = stat()
+        #expect(lstat(root + "/page.html", &info) == 0)
+        let identity = ScanCache.Identity(info)
+
+        #expect(scan(folder, checker: checker, cache: cache).0.record.checked == 0)
+        cache.flush()
+        let (again, _) = scan(folder, checker: checker, cache: cache)
+        #expect(again.record.checked == 0 && again.record.unchanged == 0 && again.visited == 1)
+        // It was passed over, not found clean.
+        #expect(!cache.isClean(identity, keys: ["mac": "1"]))
+        // With web pages among the definition types, it's read.
+        #expect(scan(folder, checker: checker, cache: cache, types: [.mac, .web]).0.record.checked == 1)
+        // Under a name that says it's a script, it's read.
+        try FileManager.default.moveItem(atPath: root + "/page.html", toPath: root + "/page.sh")
+        #expect(scan(folder, checker: checker, cache: cache).0.record.checked == 1)
+    }
+
     @Test("What's inside a browser's cache entry is checked, and reported as the entry; allowing the entry holds")
     func cacheEntry() throws {
         let folder = try TemporaryFolder()

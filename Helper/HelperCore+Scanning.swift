@@ -140,7 +140,8 @@ extension HelperCore {
                     new.hold(MacState.reasonToWait())
                 }
                 self?.progress = new.progress
-                try? await Task.sleep(for: .milliseconds(200))
+                // Each one redraws the window and the panel. This is as often as the counts can be followed.
+                try? await Task.sleep(for: .milliseconds(400))
             }
         }
         let ended = await withCheckedContinuation { done in new.start { done.resume(returning: $0) } }
