@@ -19,7 +19,7 @@ struct ScanDraft: Identifiable {
 @MainActor
 final class AppModel {
     enum Page: String, CaseIterable, Identifiable {
-        case home, scan, profiles, dogHouse = "dog-house", history, statistics, definitions
+        case home, scan, macHealth = "mac-health", profiles, dogHouse = "dog-house", history, statistics, definitions
 
         var id: Self { self }
 
@@ -27,6 +27,7 @@ final class AppModel {
             switch self {
             case .home: "Home"
             case .scan: "Scan"
+            case .macHealth: "Mac Health"
             case .profiles: "Profiles"
             case .statistics: "Statistics"
             case .dogHouse: "Dog House"
@@ -39,6 +40,7 @@ final class AppModel {
             switch self {
             case .home: "pawprint"
             case .scan: "magnifyingglass"
+            case .macHealth: "stethoscope"
             case .profiles: "slider.horizontal.3"
             case .statistics: "chart.bar"
             case .dogHouse: "house"
@@ -50,13 +52,28 @@ final class AppModel {
 
     enum SettingsTab: String { case general, scans, protection, notifications, dogHouse }
 
+    /// The parts of the Mac Health page.
+    enum HealthPart: CaseIterable {
+        case startup, apps, privacy
+
+        var title: String {
+            switch self {
+            case .startup: "Startup Items"
+            case .apps: "App Trust"
+            case .privacy: "Privacy"
+            }
+        }
+    }
+
     var page = Page.home
+    var healthPart = HealthPart.startup
     var settingsTab = SettingsTab.general
     /// Set to have the window open Settings.
     var wantsSettings = false
     private(set) var snapshot: HelperSnapshot?
     private(set) var dogHouse: [DogHouseItem] = []
     private(set) var history = HistoryPage()
+    private(set) var macHealth: HealthReport?
     private(set) var helper = HelperRegistration.State.enabled
     /// Something that went wrong, to say once.
     var problem: String?
@@ -80,6 +97,7 @@ final class AppModel {
     @ObservationIgnored private let connection = HelperConnection()
     @ObservationIgnored private var connecting: Task<Void, Never>?
     @ObservationIgnored private var seenRevision = -1
+    @ObservationIgnored private var seenHealth: Date?
     @ObservationIgnored private var restarted = false
     @ObservationIgnored private var accessRestart = Date.distantPast
     /// Kept between runs: macOS may have the app quit and open again as Full Disk Access is given.
@@ -188,6 +206,10 @@ final class AppModel {
             seenRevision = new.revision
             reloadRecords()
         }
+        if new.macHealth?.checkedAt != seenHealth {
+            seenHealth = new.macHealth?.checkedAt
+            reloadHealth()
+        }
         if !new.hasFullDiskAccess, !UserDefaults.standard.bool(forKey: "offeredFullDiskAccess") {
             UserDefaults.standard.set(true, forKey: "offeredFullDiskAccess")
             showsFullDiskAccess = true
@@ -203,6 +225,19 @@ final class AppModel {
             if let items = await connection.send(.dogHouse)?.dogHouse { dogHouse = items }
             if let records = await connection.send(.history)?.history { history = records }
         }
+    }
+
+    private func reloadHealth() {
+        Task {
+            if let report = await connection.send(.macHealth)?.health { macHealth = report }
+        }
+    }
+
+    /// Has the Mac looked over again if the apps haven't been gone through today.
+    func checkHealthIfOld() {
+        guard let health = snapshot?.macHealth, !health.isChecking,
+              Date().timeIntervalSince(health.appsCheckedAt ?? .distantPast) > 24 * 60 * 60 else { return }
+        perform(.checkHealth)
     }
 
     /// Asks the Helper to do something, and says what went wrong if it did.
@@ -355,6 +390,7 @@ final class AppModel {
             case "results", "scan": page = .scan
             case "profiles": page = .profiles
             case "dog-house": page = .dogHouse
+            case "mac-health": page = .macHealth
             case "settings": showSettings(.general)
             case "update": updater.install()
             default: break
@@ -369,9 +405,10 @@ final class AppModel {
 
     #if DEBUG
     /// Shows made-up records, for pictures of the window. Nothing is asked of the Helper.
-    func show(sample: HelperSnapshot, dogHouse: [DogHouseItem], history: HistoryPage) {
+    func show(sample: HelperSnapshot, dogHouse: [DogHouseItem], history: HistoryPage, macHealth: HealthReport) {
         isSample = true
         snapshot = sample
+        self.macHealth = macHealth
         self.dogHouse = dogHouse
         self.history = history
     }

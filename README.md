@@ -29,17 +29,29 @@ HealthyPaws is being built and has no release yet. It needs a Mac with Apple sil
   threat needs you.
 - **Schedules:** each scan can run every day, week or month at a time you set; the System Scan is weekly and the Deep
   Scan monthly to begin with. A scan starts when its time comes with the Mac on. One missed shows as due instead.
+- **Mac Health** looks at things no virus definition covers, and reports them without moving or changing anything:
+  - **Startup Items:** what starts by itself, including launch agents and daemons, background items, cron, shell
+    profiles, sign-in modules, configuration profiles, and browser add-ons, their helper programs and browser rules.
+  - **App Trust:** whether each app is signed, notarised and unchanged since, and which were opened although macOS
+    couldn't check them.
+  - **Privacy:** which apps may see your screen, read what you type, control your Mac, read all your files, or use the
+    camera and microphone, with the way to take that away. macOS 27 keeps the camera and microphone lists to itself,
+    so for those it opens System Settings.
+
+  It runs with every System Scan and Deep Scan, and looks again daily and when startup items change. It tells you when
+  something new starts by itself. When what's found is malware that steals passwords, it says what to do next.
 - **Reminders** say when a scan is due. The paw's panel always offers a Quick Scan, and the other two when they're due.
 - **Home** asks for one scan at a time when it's due: a Quick Scan (daily) first, then a System Scan, then a Deep Scan.
   It offers any update too, and the definitions are brought up to date as the window opens.
 
-Still to come: checks on startup items, app trust and privacy permissions, and working with GuardDog and PMail.
+Still to come: working with GuardDog and PMail.
 
 ## What it can't do
 
 - It can't stop a program the instant it starts: no scanner can without Apple's approval.
 - A file downloaded, run and deleted within a second can slip by.
 - It doesn't watch what programs do.
+- Mac Health can't list every login item: macOS keeps that list in System Settings.
 - Brand-new malware can get past any definitions for a while.
 - Without Full Disk Access it can check only part of your Mac.
 
@@ -47,9 +59,11 @@ Still to come: checks on startup items, app trust and privacy permissions, and w
 
 Files are checked on your Mac. Nothing about them is sent anywhere, and there are no accounts or analytics.
 HealthyPaws connects only to Cisco, for the virus definitions, and to GitHub, to look for new versions of itself.
-"Look It Up Online" opens a web search for a threat's name in your browser, only when you click it.
+For Mac Health, macOS may ask Apple whether a developer's certificate has been withdrawn, as it does when you open
+an app. "Look It Up Online" opens a web search for a threat's name in your browser, only when you click it.
 
-HealthyPaws never opens your browsers' history, cookies, saved passwords, form data or sessions.
+HealthyPaws never opens your browsers' history, cookies, saved passwords, form data or sessions. For Mac Health it
+reads your browsers' lists of add-ons, and macOS's records of what apps have been allowed to do.
 
 ## How it's put together
 

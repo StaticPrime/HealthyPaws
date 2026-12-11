@@ -74,6 +74,7 @@ struct RootView: View {
         switch model.page {
         case .home: HomeView(model: model)
         case .scan: ScanView(model: model)
+        case .macHealth: MacHealthView(model: model)
         case .profiles: ProfilesView(model: model)
         case .statistics: StatisticsView(model: model)
         case .dogHouse: DogHouseView(model: model)
@@ -85,6 +86,7 @@ struct RootView: View {
     private func badge(_ page: AppModel.Page) -> Int {
         switch page {
         case .scan: model.openFindings.count
+        case .macHealth: model.snapshot?.macHealth?.warnings ?? 0
         case .dogHouse: model.snapshot?.dogHouseCount ?? 0
         default: 0
         }

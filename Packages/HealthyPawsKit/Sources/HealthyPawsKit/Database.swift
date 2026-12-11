@@ -75,6 +75,18 @@ final class SQLiteDatabase {
         }
     }
 
+    /// Opens someone else's database to read it, changing nothing.
+    init(reading file: URL) throws {
+        var opened: OpaquePointer?
+        let status = sqlite3_open_v2(file.path, &opened, SQLITE_OPEN_READONLY | SQLITE_OPEN_NOMUTEX, nil)
+        guard status == SQLITE_OK, let opened else {
+            let reason = opened.map { String(cString: sqlite3_errmsg($0)) } ?? "error \(status)"
+            sqlite3_close(opened)
+            throw DatabaseError(reason)
+        }
+        handle = opened
+    }
+
     deinit {
         for statement in prepared.values { sqlite3_finalize(statement) }
         sqlite3_close(handle)

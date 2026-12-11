@@ -21,7 +21,8 @@ enum Snapshots {
                 NSApp.appearance = NSAppearance(named: appearance)
                 for shot in shots {
                     let model = AppModel()
-                    model.show(sample: shot.snapshot, dogHouse: dogHouse, history: history)
+                    model.show(sample: shot.snapshot, dogHouse: dogHouse, history: history, macHealth: macHealth)
+                    model.healthPart = shot.part
                     model.page = shot.page
                     model.settingsTab = shot.tab ?? .general
                     model.gather(shot.targets)
@@ -51,6 +52,7 @@ enum Snapshots {
         var sheet = false
         var about = false
         var targets: [URL] = []
+        var part = AppModel.HealthPart.startup
         var editing: ScanProfile?
         var size = NSSize(width: 980, height: 780)
     }
@@ -81,6 +83,9 @@ enum Snapshots {
         ready.lastSystemScan = now - 4000
         ready.lastFullScan = now - 3 * 86400
         ready.dogHouseCount = 3
+        let health = macHealth
+        ready.macHealth = HealthSummary(checkedAt: health.checkedAt, warnings: health.count(.warning),
+                                        notices: health.count(.notice), appsCheckedAt: now)
         let home = NSHomeDirectory()
         ready.protection = ProtectionStatus(
             isOn: true,
@@ -155,6 +160,9 @@ enum Snapshots {
         all.append(Shot(name: "profile-editor", snapshot: planned, editing: planned.settings.profiles[0],
                         size: NSSize(width: 540, height: 620)))
         all.append(Shot(name: "statistics", snapshot: planned, page: .statistics, size: NSSize(width: 980, height: 960)))
+        all.append(Shot(name: "mac-health", snapshot: ready, page: .macHealth))
+        all.append(Shot(name: "mac-health-apps", snapshot: ready, page: .macHealth, part: .apps))
+        all.append(Shot(name: "mac-health-privacy", snapshot: ready, page: .macHealth, part: .privacy))
         all.append(Shot(name: "dog-house", snapshot: ready, page: .dogHouse))
         all.append(Shot(name: "history", snapshot: ready, page: .history))
         all.append(Shot(name: "full-disk-access", snapshot: new, sheet: true, size: NSSize(width: 560, height: 360)))
@@ -164,6 +172,43 @@ enum Snapshots {
         all.append(Shot(name: "settings-notifications", snapshot: ready, tab: .notifications, size: NSSize(width: 560, height: 520)))
         all.append(Shot(name: "about", snapshot: ready, about: true, size: NSSize(width: 360, height: 460)))
         return all
+    }
+
+    private static var macHealth: HealthReport {
+        let home = NSHomeDirectory()
+        let known = CodeSignature(.developerID, team: "AB12CD34EF", developer: "Meadow Software", notarised: true)
+        let unsigned = CodeSignature(.unsigned)
+        let hidden = home + "/Library/Application Support/.updates/agent"
+        let player = "/Applications/Free Player.app"
+        var report = HealthReport(checkedAt: Date() - 4000, unlisted: [.camera, .microphone])
+        report.appsCheckedAt = report.checkedAt
+        report.startup = [
+            StartupEntry(kind: .launchAgent, name: "com.example.updates",
+                         path: home + "/Library/LaunchAgents/com.example.updates.plist", program: hidden,
+                         signature: unsigned, concerns: [.unsigned, .oddPlace]),
+            StartupEntry(kind: .browserExtension, name: "Search Helper", path: home + "/Library/Extensions/search",
+                         detail: "Chrome", concerns: [.fromOutside]),
+            StartupEntry(kind: .launchDaemon, name: "com.meadow.backup.helper",
+                         path: "/Library/LaunchDaemons/com.meadow.backup.helper.plist",
+                         program: "/Library/PrivilegedHelperTools/com.meadow.backup.helper", signature: known),
+            StartupEntry(kind: .shellProfile, name: ".zshrc", path: home + "/.zshrc"),
+        ]
+        report.apps = [
+            AppRecord(name: "Free Player", path: player, version: "2.4", signature: unsigned,
+                      concerns: [.unsigned, .openedAnyway]),
+            AppRecord(name: "Meadow Backup", path: "/Applications/Meadow Backup.app", version: "5.1", signature: known),
+            AppRecord(name: "Old Utility", path: "/Applications/Old Utility.app", version: "1.0",
+                      signature: CodeSignature(.developerID, developer: "A. Developer"), concerns: [.notNotarised]),
+        ]
+        report.privacy = [
+            PrivacyGrant(access: .screen, client: "com.example.player", name: "Free Player", path: player,
+                         signature: unsigned, concerns: [.unsigned, .unverifiedWatcher]),
+            PrivacyGrant(access: .screen, client: "com.meadow.meet", name: "Meeting Room",
+                         path: "/Applications/Meeting Room.app", signature: known),
+            PrivacyGrant(access: .control, client: "com.meadow.tidy", name: "Window Tidier",
+                         path: "/Applications/Window Tidier.app", signature: known),
+        ]
+        return report
     }
 
     private static var dogHouse: [DogHouseItem] {

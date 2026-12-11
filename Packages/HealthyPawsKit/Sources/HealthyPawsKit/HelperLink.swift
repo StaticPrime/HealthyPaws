@@ -30,6 +30,8 @@ public enum HelperCommand: Codable, Sendable, Equatable {
     case delete(items: [UUID])
     case removeAllowed(ids: [Int64])
     case updateDefinitions
+    /// The Mac health report, and a fresh look at everything it covers.
+    case macHealth, checkHealth
     case checkForUpdates
     case clearHistory
     /// Closes the Helper, so the next connection opens it again: after an update, or after Full Disk Access is given.
@@ -85,6 +87,8 @@ public struct HelperSnapshot: Codable, Sendable, Equatable {
     public var protection: ProtectionStatus?
     /// The most pressing reminder: it colours the paw.
     public var urgency: Urgency?
+    /// How the Mac health checks stand.
+    public var macHealth: HealthSummary?
 
     public init(version: String = "", hasFullDiskAccess: Bool = false, settings: PawsSettings = PawsSettings(),
                 scan: ScanProgress? = nil, result: ScanRecord? = nil, definitions: DefinitionsStatus = DefinitionsStatus(),
@@ -113,13 +117,15 @@ public struct HelperReply: Codable, Sendable {
     public var snapshot: HelperSnapshot?
     public var dogHouse: [DogHouseItem]?
     public var history: HistoryPage?
+    public var health: HealthReport?
 
     public init(error: String? = nil, snapshot: HelperSnapshot? = nil, dogHouse: [DogHouseItem]? = nil,
-                history: HistoryPage? = nil) {
+                history: HistoryPage? = nil, health: HealthReport? = nil) {
         self.error = error
         self.snapshot = snapshot
         self.dogHouse = dogHouse
         self.history = history
+        self.health = health
     }
 }
 

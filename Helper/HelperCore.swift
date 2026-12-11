@@ -51,6 +51,9 @@ final class HelperCore {
     var urgency = Urgency.none
     /// The longer scans that are due, which the menu-bar panel offers beside a Quick Scan.
     var dueScans: [ScanKind] = []
+    /// The last Mac health report, and whether one is being made.
+    var healthReport: HealthReport?
+    var isCheckingHealth = false
 
     // MARK: Its parts
 
@@ -75,6 +78,9 @@ final class HelperCore {
     @ObservationIgnored var protector: Protector?
     /// The definitions being loaded for automatic protection, which a scan mustn't load over.
     @ObservationIgnored var loadingForProtection: Set<SignatureType>?
+    /// Apps were asked to be checked while a lighter health check ran.
+    @ObservationIgnored var wantsAppCheck = false
+    @ObservationIgnored var startupCheck: Task<Void, Never>?
     /// Which Mac is protected and Quick Scanned. The self-test gives a pretend one.
     @ObservationIgnored var surroundings = Protector.Surroundings.mac
     @ObservationIgnored private var ticks: Timer?
@@ -101,6 +107,7 @@ final class HelperCore {
         settings = Self.read(PawsSettings.self, from: folder.appendingPathComponent("Settings.json")) ?? PawsSettings()
         saved = Self.read(Saved.self, from: folder.appendingPathComponent("State.json")) ?? Saved()
         saved.definitions.isUpdating = false
+        healthReport = Self.read(HealthReport.self, from: folder.appendingPathComponent("MacHealth.json"))
         // Databases that have gone missing are as good as never downloaded.
         if let definitions = PawsIdentifiers.definitionsFolder(),
            !FileManager.default.fileExists(atPath: definitions.path) {
@@ -119,7 +126,7 @@ final class HelperCore {
         (try? Data(contentsOf: file)).flatMap { try? JSONDecoder().decode(T.self, from: $0) }
     }
 
-    private func write(_ value: some Encodable, to name: String) {
+    func write(_ value: some Encodable, to name: String) {
         do {
             try JSONEncoder().encode(value).write(to: folder.appendingPathComponent(name), options: .atomic)
         } catch {
@@ -159,6 +166,7 @@ final class HelperCore {
                                       dogHouseCount: dogHouseCount, revision: revision, updateAvailable: updateAvailable)
         snapshot.protection = protection
         snapshot.urgency = urgency
+        snapshot.macHealth = healthSummary
         return snapshot
     }
 
@@ -183,6 +191,11 @@ final class HelperCore {
         protector?.configure()
         markSchedules()
         tick()
+        // Left a minute, so opening the Helper stays quick.
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(60))
+            self?.checkHealthIfOld()
+        }
     }
 
     private func tick() {
@@ -200,6 +213,7 @@ final class HelperCore {
         protector?.refresh()
         remind()
         runSchedules()
+        if healthReport != nil { checkHealthIfOld() }
     }
 
     private func woke() {

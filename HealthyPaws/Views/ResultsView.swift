@@ -8,6 +8,12 @@ struct ResultsView: View {
 
     private var findings: [Finding] { model.openFindings }
 
+    /// What the last scan found has all been dealt with, but some of it takes passwords.
+    private var stoleSomething: Bool {
+        guard let id = model.snapshot?.result?.id else { return false }
+        return model.history.findings.contains { $0.scanID == id && $0.state != .allowed && StealerAdvice.applies(to: $0.name) }
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             if findings.isEmpty {
@@ -35,6 +41,7 @@ struct ResultsView: View {
             Pug(size: 160)
             Text(title).font(.title.bold())
             account.multilineTextAlignment(.center)
+            if stoleSomething { StealerAdviceView(isOpen: true).frame(maxWidth: 520) }
             Button("Done") { done() }
                 .buttonStyle(.borderedProminent)
                 .controlSize(.large)
@@ -93,12 +100,18 @@ struct FindingsList: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            List(findings) { finding in
-                FindingRow(finding: finding, isChosen: Binding(
-                    get: { !model.leftOut.contains(finding.id) },
-                    set: { chosen in
-                        if chosen { model.leftOut.remove(finding.id) } else { model.leftOut.insert(finding.id) }
-                    }))
+            List {
+                // Closed during a scan, where the list has little room.
+                if findings.contains(where: { StealerAdvice.applies(to: $0.name) }) {
+                    StealerAdviceView(isOpen: done != nil)
+                }
+                ForEach(findings) { finding in
+                    FindingRow(finding: finding, isChosen: Binding(
+                        get: { !model.leftOut.contains(finding.id) },
+                        set: { chosen in
+                            if chosen { model.leftOut.remove(finding.id) } else { model.leftOut.insert(finding.id) }
+                        }))
+                }
             }
             .scrollContentBackground(.hidden)
             actions

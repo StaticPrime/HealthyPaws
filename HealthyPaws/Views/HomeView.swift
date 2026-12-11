@@ -12,6 +12,7 @@ struct HomeView: View {
                 if let snapshot = model.snapshot {
                     hero(Health.of(snapshot), snapshot)
                     if let protection = snapshot.protection { protectionCard(protection) }
+                    if let health = snapshot.macHealth { healthCard(health) }
                     if let scan = model.history.scans.first { latestCard(scan) }
                     facts(snapshot)
                 } else {
@@ -149,6 +150,27 @@ struct HomeView: View {
             parts.append("Last checked \((file as NSString).lastPathComponent), \(Words.ago(date).lowercased())")
         }
         return parts.joined(separator: " · ")
+    }
+
+    private func healthCard(_ health: HealthSummary) -> some View {
+        Button { model.page = .macHealth } label: {
+            Card {
+                HStack(spacing: 14) {
+                    Image(systemName: "stethoscope")
+                        .font(.title)
+                        .foregroundStyle(health.tint)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Mac Health").font(.caption).foregroundStyle(Theme.textSecondary)
+                        Text(health.headline).font(.title3.weight(.semibold))
+                        Text(health.detail).font(.caption).foregroundStyle(Theme.textSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.right").foregroundStyle(Theme.textSecondary)
+                }
+            }
+        }
+        .buttonStyle(.plain)
     }
 
     /// What the last scan went through and found, with a way to it.

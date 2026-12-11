@@ -152,6 +152,9 @@ final class Protector {
         let queue = queue
         let own = core.serviceFolders + [core.folder.path]
         watcher = Watcher(roots: roots, excluding: own, since: since) { [weak self] events in
+            if events.contains(where: { StartupCheck.isStartupPlace($0.path) }) {
+                Task { @MainActor in self?.core.startupChanged() }
+            }
             // The files are looked at on the watcher's own thread.
             let added = queue.take(events)
             guard added.count > 0 || added.sawDownloadStarting || !added.lost.isEmpty else { return }

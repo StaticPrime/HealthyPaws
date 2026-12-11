@@ -35,6 +35,8 @@ extension HelperCore {
             reload()
         // Answered once the check is over: Update Now then goes on to HealthyPaws itself.
         case .updateDefinitions: await withCheckedContinuation { done in updateDefinitions { done.resume() } }
+        case .macHealth: return HelperReply(health: healthReport)
+        case .checkHealth: checkHealth(apps: true)
         case .checkForUpdates: checkForAppUpdates()
         case .clearHistory:
             try? store.clearHistory()

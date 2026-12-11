@@ -14,6 +14,8 @@ nonisolated enum Notice: Sendable {
     /// A drive was attached and is being checked.
     case disk(String)
     case reminder(Reminder)
+    /// New ways for something to run by itself.
+    case appeared([StartupEntry])
 }
 
 /// HealthyPaws' notifications and pop-ups, and what their buttons do.
@@ -66,6 +68,13 @@ final class Notices: NSObject, UNUserNotificationCenterDelegate {
                  info: ["path": path])
         case let .reminder(reminder):
             remind(reminder)
+        case let .appeared(entries):
+            guard let first = entries.first else { return }
+            let browser = [.browserExtension, .nativeHelper, .browserPolicy].contains(first.kind)
+            let title = browser ? "Something was added to your browser" : "Something new starts by itself"
+            let more = entries.count > 1 ? " and \(entries.count - 1) more" : ""
+            post("health-\(first.identity)", title, "\(first.name)\(more). Open HealthyPaws to see what it is.",
+                 category: "health")
         }
     }
 
@@ -118,7 +127,8 @@ final class Notices: NSObject, UNUserNotificationCenterDelegate {
         case Self.scanDisk:
             if let path { start(ScanRequest(kind: .files, paths: [path], deep: true)) }
         case UNNotificationDefaultActionIdentifier:
-            HelperDelegate.open(category == "moved" ? "dog-house" : category == "due" || category == "info" ? "home" : "results")
+            HelperDelegate.open(category == "moved" ? "dog-house" : category == "health" ? "mac-health"
+                : category == "due" || category == "info" ? "home" : "results")
         default:
             break
         }

@@ -183,6 +183,8 @@ extension HelperCore {
         if waiting > 0 { onNotice(.threats(waiting)) }
         protector?.scanEnded()
         unloadLater()
+        // The health checks are part of every System Scan, and so of a Deep Scan.
+        if record.outcome == .completed, [.system, .fullSystem].contains(record.kind) { checkHealth(apps: true) }
     }
 
     func pauseScan() {

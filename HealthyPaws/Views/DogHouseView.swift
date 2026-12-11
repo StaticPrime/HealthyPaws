@@ -27,15 +27,20 @@ struct DogHouseView: View {
                     Text("Files HealthyPaws moves out of harm’s way wait here. You can put them back or delete them.")
                 }
             } else {
-                table
-                    .searchable(text: $search, prompt: "Name or threat")
-                    .toolbar {
-                        ToolbarItemGroup {
-                            Button("Restore…") { restoring = chosen }.disabled(chosen.isEmpty)
-                            Button("Delete…") { deleting = chosen }.disabled(chosen.isEmpty)
-                            Button("Delete All…") { deleting = model.dogHouse }
-                        }
+                VStack(spacing: 0) {
+                    if model.dogHouse.contains(where: { StealerAdvice.applies(to: $0.name) }) {
+                        StealerAdviceView(isOpen: false).padding(12)
                     }
+                    table
+                }
+                .searchable(text: $search, prompt: "Name or threat")
+                .toolbar {
+                    ToolbarItemGroup {
+                        Button("Restore…") { restoring = chosen }.disabled(chosen.isEmpty)
+                        Button("Delete…") { deleting = chosen }.disabled(chosen.isEmpty)
+                        Button("Delete All…") { deleting = model.dogHouse }
+                    }
+                }
             }
         }
         // `presenting` hands the buttons what was chosen, whatever closing the question does first.
