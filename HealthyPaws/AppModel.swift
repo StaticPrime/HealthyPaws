@@ -75,6 +75,9 @@ final class AppModel {
     private(set) var dogHouse: [DogHouseItem] = []
     private(set) var history = HistoryPage()
     private(set) var macHealth: HealthReport?
+    /// The left-over permission being asked about, and the one being removed.
+    var askingToRemove: PrivacyGrant?
+    private(set) var removing: PrivacyGrant.ID?
     /// How GuardDog and PMail stand with HealthyPaws, once asked.
     private(set) var integrations: IntegrationsStatus?
     @ObservationIgnored private var sampleNetwork: NetworkSummary?
@@ -289,6 +292,17 @@ final class AppModel {
 
     func perform(_ command: HelperCommand) {
         Task { await send(command) }
+    }
+
+    /// Takes back a permission left over from an app that's gone, once the person has said so.
+    func removePermission(_ grant: PrivacyGrant) {
+        guard removing == nil else { return }
+        removing = grant.id
+        Task {
+            await send(.removePermission(client: grant.client, access: grant.access))
+            if !isSample, let report = await connection.send(.macHealth)?.health { macHealth = report }
+            removing = nil
+        }
     }
 
     /// Update Now: new virus definitions first, then a newer HealthyPaws if there is one.

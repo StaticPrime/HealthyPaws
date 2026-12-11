@@ -48,6 +48,35 @@ extension HelperCore {
         }
     }
 
+    /// Takes back a permission an app that's gone still holds, then reads macOS's records again, so the answer is what
+    /// macOS holds now. Only what the last look showed as left over.
+    func removePermission(_ access: PrivacyGrant.Access, from client: String) async -> String? {
+        guard hasFullDiskAccess, healthReport?.privacy.contains(where: {
+            $0.access == access && $0.client == client && LeftoverPermission.canRemove($0)
+        }) == true else { return "That isn’t listed as left over any more. Press Check Now and try again." }
+        let folder = folder
+        let places = HealthPlaces(home: surroundings.home, applications: surroundings.applications)
+        let (problem, privacy) = await Task.detached(priority: .userInitiated) {
+            let problem = LeftoverPermission.remove(access, from: client, in: folder, locate: MacChecks.locate,
+                                                    register: MacChecks.register, reset: MacChecks.reset)
+            return (problem, MacChecks.privacy(places))
+        }.value
+        log.notice("Removing a left-over permission: \(problem ?? "asked macOS", privacy: .public)")
+        guard var report = healthReport, privacy.unread.isEmpty else {
+            return problem ?? "HealthyPaws couldn’t check that it’s gone. Press Check Now."
+        }
+        report.privacy = privacy.grants
+        MacChecks.finish(&report)
+        healthReport = report
+        write(report, to: "MacHealth.json")
+        // A look already under way may have read the records before this.
+        if isCheckingHealth { wantsAppCheck = true }
+        changed()
+        if let problem { return problem }
+        return privacy.grants.contains { $0.access == access && $0.client == client }
+            ? "macOS still holds this permission, so it wasn’t removed." : nil
+    }
+
     /// Once a day, what starts by itself and who can watch are looked at again, and as soon as more can be seen.
     func checkHealthIfOld() {
         let couldSeeMore = healthReport?.fullAccess == false && hasFullDiskAccess
@@ -81,13 +110,9 @@ private nonisolated enum MacChecks {
         report.startup = StartupCheck.entries(places, answers: answers())
         if fullAccess {
             report.startup += BrowserAddOns.entries(browsers, places: places)
-            let own = places.home + "/Library/Application Support/com.apple.TCC/TCC.db"
-            let databases = [own, places.library + "/Application Support/com.apple.TCC/TCC.db"]
             // macOS 27 moved each person's own record, which holds these two, to where no app may look.
-            if !FileManager.default.isReadableFile(atPath: own) { report.unlisted = [.camera, .microphone] }
-            let privacy = PrivacyCheck.grants(databases: databases) {
-                NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0)?.path
-            }
+            if !FileManager.default.isReadableFile(atPath: ownRecord(places)) { report.unlisted = [.camera, .microphone] }
+            let privacy = privacy(places)
             report.privacy = privacy.grants
             if !privacy.unread.isEmpty { report.unread.append("Some of macOS’s records of permissions couldn’t be read.") }
         } else {
@@ -98,12 +123,47 @@ private nonisolated enum MacChecks {
             report.apps = appRecords(places, signatures: signatures)
             report.appsCheckedAt = Date()
         }
+        finish(&report)
+        return report
+    }
+
+    static func finish(_ report: inout HealthReport) {
         report.crossReference()
         // A build that Apple hasn't checked would otherwise warn about itself.
         if let end = Bundle.main.bundlePath.range(of: ".app/") {
             report.spare(String(Bundle.main.bundlePath[..<end.lowerBound]) + ".app")
         }
-        return report
+    }
+
+    // MARK: macOS's records of permissions
+
+    private static func ownRecord(_ places: HealthPlaces) -> String {
+        places.home + "/Library/Application Support/com.apple.TCC/TCC.db"
+    }
+
+    static func privacy(_ places: HealthPlaces) -> (grants: [PrivacyGrant], unread: [String]) {
+        PrivacyCheck.grants(databases: [ownRecord(places), places.library + "/Application Support/com.apple.TCC/TCC.db"],
+                            locate: locate)
+    }
+
+    static func locate(_ identifier: String) -> String? {
+        NSWorkspace.shared.urlForApplication(withBundleIdentifier: identifier)?.path
+    }
+
+    static func register(_ app: URL) {
+        _ = LSRegisterURL(app as CFURL, true)
+    }
+
+    /// Has macOS reset one permission for one app, which it never does without the app being named.
+    static func reset(_ service: String, _ client: String) -> Bool {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/tccutil")
+        process.arguments = ["reset", service, client]
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        guard (try? process.run()) != nil else { return false }
+        process.waitUntilExit()
+        return process.terminationStatus == 0
     }
 
     /// Reading everything in a large app takes seconds, so it's done again only when the app has changed, or after a

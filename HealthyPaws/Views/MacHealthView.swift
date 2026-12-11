@@ -3,7 +3,7 @@ import HealthyPawsKit
 import SwiftUI
 
 /// What starts by itself, whether apps are as their developers signed them, and who can watch the Mac. It reports:
-/// nothing here is moved or changed.
+/// nothing here is moved or changed, but for a permission left over from an app that's gone, when asked.
 struct MacHealthView: View {
     @Bindable var model: AppModel
     @State private var onlyConcerns = false
@@ -32,6 +32,15 @@ struct MacHealthView: View {
             }
         }
         .searchable(text: $search, prompt: "Name or place")
+        .confirmationDialog(model.askingToRemove.map { "Remove “\($0.name)” from “\($0.access.title)”?" } ?? "",
+                            isPresented: Binding(get: { model.askingToRemove != nil },
+                                                 set: { if !$0 { model.askingToRemove = nil } }),
+                            presenting: model.askingToRemove) { grant in
+            Button("Remove", role: .destructive) { model.removePermission(grant) }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text("The app is no longer on this Mac. If you install it again, it will ask for this permission afresh.")
+        }
         // A look that's more than a day old is taken again as the page opens.
         .task(id: model.snapshot?.macHealth == nil) { model.checkHealthIfOld() }
     }
@@ -47,8 +56,9 @@ struct MacHealthView: View {
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(summary.headline).font(.title2.bold())
+                    // No `fixedSize` outside the lists: it makes the window's smallest height taller than the window is
+                    // allowed to be, which hides the end of the list.
                     Text(summary.detail).foregroundStyle(Theme.textSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 0)
                 if summary.isChecking {
@@ -66,7 +76,7 @@ struct MacHealthView: View {
         if !report.unread.isEmpty {
             HStack(spacing: 10) {
                 Image(systemName: "lock.fill").foregroundStyle(Theme.caution)
-                Text(report.unread.joined(separator: " ")).fixedSize(horizontal: false, vertical: true)
+                Text(report.unread.joined(separator: " "))
                 Spacer(minLength: 0)
                 if !report.fullAccess { Button("Give Full Disk Access…") { model.showsFullDiskAccess = true } }
             }
@@ -215,7 +225,10 @@ struct MacHealthView: View {
     private func row(_ grant: PrivacyGrant) -> some View {
         HealthRow(icon: Self.icon(grant.path), symbol: "app.dashed", name: grant.name, signature: grant.signature,
                   about: [grant.signature?.developer], lines: [grant.path.map(Words.path) ?? grant.client],
-                  concerns: grant.concerns) {
+                  concerns: grant.concerns,
+                  // System Settings doesn't show what's left over from a removed app, so it's taken back here.
+                  remove: LeftoverPermission.canRemove(grant) ? { model.askingToRemove = grant } : nil,
+                  isRemoving: model.removing == grant.id) {
             Button("Open Settings…") { Self.open(grant.access.settingsURL) }
             if let path = grant.path, Self.exists(path) {
                 Button("Show in Finder") { Self.reveal(path) }
@@ -279,6 +292,9 @@ private struct HealthRow<Actions: View>: View {
     let about: [String?]
     let lines: [String?]
     let concerns: [Concern]
+    /// Offered as a button of its own, in place of the menu.
+    var remove: (() -> Void)?
+    var isRemoving = false
     @ViewBuilder let actions: Actions
 
     var body: some View {
@@ -312,18 +328,29 @@ private struct HealthRow<Actions: View>: View {
                 }
             }
             Spacer(minLength: 0)
-            Menu {
-                actions
-            } label: {
-                Image(systemName: "ellipsis.circle")
+            if isRemoving {
+                ProgressView().controlSize(.small).accessibilityLabel("Removing")
+                    .frame(maxHeight: .infinity)
+            } else if let remove {
+                Button("Remove", action: remove)
+                    .accessibilityLabel("Remove \(name)")
+                    .frame(maxHeight: .infinity)
+            } else {
+                Menu {
+                    actions
+                } label: {
+                    Image(systemName: "ellipsis.circle")
+                }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .accessibilityLabel("More about \(name)")
             }
-            .menuStyle(.borderlessButton)
-            .menuIndicator(.hidden)
-            .fixedSize()
-            .accessibilityLabel("More about \(name)")
         }
         .padding(.vertical, 5)
-        .contextMenu { actions }
+        .contextMenu {
+            if let remove { Button("Remove…", action: remove) } else { actions }
+        }
     }
 
     private func badge(_ signature: CodeSignature) -> some View {

@@ -220,7 +220,10 @@ public struct HealthReport: Codable, Sendable, Equatable {
     /// Puts two findings together: something that starts by itself and can watch the Mac, and isn't from a developer
     /// anyone has checked, is how spyware behaves.
     public mutating func crossReference() {
-        let watchers = privacy.filter { $0.access.isWatching && $0.signature?.isVerified != true }.compactMap(\.path)
+        // What's left over from something that's gone can't watch anything.
+        let watchers = privacy.filter {
+            $0.access.isWatching && $0.signature?.isVerified != true && !$0.concerns.contains(.notInstalled)
+        }.compactMap(\.path)
         for index in startup.indices {
             startup[index].concerns.removeAll { $0 == .startsAndWatches }
             guard let program = startup[index].program, startup[index].signature?.isVerified != true,

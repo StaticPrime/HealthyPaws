@@ -103,7 +103,7 @@ private struct HelperBanner: View {
     private func banner(_ text: String, @ViewBuilder button: () -> some View) -> some View {
         HStack(spacing: 12) {
             Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Theme.caution)
-            Text(text).fixedSize(horizontal: false, vertical: true)
+            Text(text)
             Spacer()
             button()
         }

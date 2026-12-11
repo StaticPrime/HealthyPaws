@@ -33,6 +33,8 @@ public enum HelperCommand: Codable, Sendable, Equatable {
     case updateDefinitions
     /// The Mac health report, and a fresh look at everything it covers.
     case macHealth, checkHealth
+    /// Takes back a permission left over from an app that's gone. Only once the person has said so.
+    case removePermission(client: String, access: PrivacyGrant.Access)
     /// How GuardDog and PMail stand with HealthyPaws.
     case integrations
     /// Turns working with GuardDog or PMail on or off, in both.

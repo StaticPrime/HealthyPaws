@@ -135,6 +135,58 @@ struct MacHealthTests {
         #expect(report.appeared(since: report).isEmpty)
     }
 
+    @Test("Removes what a gone app still holds with a stand-in that's there only while macOS is asked")
+    func removesLeftovers() throws {
+        let folder = try TemporaryFolder()
+        let standIn = folder.url.appendingPathComponent(LeftoverPermission.standInName)
+        var registered: [URL] = []
+        var resets: [String] = []
+        let problem = LeftoverPermission.remove(.control, from: "com.gone.app", in: folder.url, locate: { _ in nil },
+                                                register: { registered.append($0) }) { service, client in
+            let info = NSDictionary(contentsOf: standIn.appendingPathComponent("Contents/Info.plist"))
+            #expect(info?["CFBundleIdentifier"] as? String == client)
+            let program = standIn.appendingPathComponent("Contents/MacOS/Stand-in")
+            #expect(FileManager.default.isExecutableFile(atPath: program.path))
+            resets.append(service + " " + client)
+            return true
+        }
+        #expect(problem == nil)
+        #expect(registered.map(\.lastPathComponent) == [LeftoverPermission.standInName])
+        #expect(resets == ["Accessibility com.gone.app", "PostEvent com.gone.app"])
+        #expect(!FileManager.default.fileExists(atPath: standIn.path))
+
+        let refused = LeftoverPermission.remove(.screen, from: "com.gone.app", in: folder.url, locate: { _ in nil },
+                                                register: { _ in }) { _, _ in false }
+        #expect(refused != nil && !FileManager.default.fileExists(atPath: standIn.path))
+    }
+
+    @Test("Never asks macOS to reset an app that's there, Apple's, or none by name")
+    func keepsToLeftovers() throws {
+        let folder = try TemporaryFolder()
+        for (client, found) in [("com.here.app", folder.url.path), ("com.apple.Terminal", nil), ("", nil),
+                                ("-all", nil), ("/usr/local/bin/tool", nil), ("com.two apps", nil)] as [(String, String?)] {
+            let problem = LeftoverPermission.remove(.screen, from: client, in: folder.url, locate: { _ in found },
+                                                    register: { _ in Issue.record("registered \(client)") }) { _, _ in
+                Issue.record("reset \(client)")
+                return true
+            }
+            #expect(problem != nil)
+        }
+        let gone = PrivacyGrant(access: .screen, client: "com.gone.app", name: "g", concerns: [.notInstalled])
+        let tool = PrivacyGrant(access: .screen, client: "/usr/local/bin/tool", name: "tool", concerns: [.notInstalled])
+        let here = PrivacyGrant(access: .screen, client: "com.here.app", name: "h")
+        #expect([gone, tool, here].map { LeftoverPermission.canRemove($0) } == [true, false, false])
+        // A stand-in left behind isn't the app come back.
+        #expect(LeftoverPermission.isStandIn("/Users/someone/Library/" + LeftoverPermission.standInName))
+        // Nor can what's left over watch anything.
+        var report = HealthReport(checkedAt: Date(),
+                                  startup: [StartupCheck.command(["/tmp/gone"], kind: .launchAgent, name: "w", path: "/a")],
+                                  privacy: [PrivacyGrant(access: .screen, client: "/tmp/gone", name: "gone",
+                                                         path: "/tmp/gone", concerns: [.notInstalled])])
+        report.crossReference()
+        #expect(!report.startup[0].concerns.contains(.startsAndWatches))
+    }
+
     @Test("Tells Apple's apps from unsigned ones, and knows which findings take passwords")
     func appsAndAdvice() throws {
         let folder = try TemporaryFolder()

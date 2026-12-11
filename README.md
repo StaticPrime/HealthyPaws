@@ -44,14 +44,16 @@ macOS 14 or later.
   threat needs you.
 - **Schedules:** each scan can run every day, week or month at a time you set; the System Scan is weekly and the Deep
   Scan monthly to begin with. A scan starts when its time comes with the Mac on. One missed shows as due instead.
-- **Mac Health** looks at things no virus definition covers, and reports them without moving or changing anything:
+- **Mac Health** looks at things no virus definition covers, and reports them. It moves nothing, and changes only what
+  you ask it to under Privacy:
   - **Startup Items:** what starts by itself, including launch agents and daemons, background items, cron, shell
     profiles, sign-in modules, configuration profiles, and browser add-ons, their helper programs and browser rules.
   - **App Trust:** whether each app is signed, notarised and unchanged since, and which were opened although macOS
     couldn't check them.
   - **Privacy:** which apps may see your screen, read what you type, control your Mac, read all your files, or use the
     camera and microphone, with the way to take that away. macOS 27 keeps the camera and microphone lists to itself,
-    so for those it opens System Settings.
+    so for those it opens System Settings. An app you've removed can keep a permission that System Settings doesn't show:
+    **Remove** takes it away.
 
   It runs with every System Scan and Deep Scan, and looks again daily and when startup items change. It tells you when
   something new starts by itself. When what's found is malware that steals passwords, it says what to do next.

@@ -275,6 +275,9 @@ enum Snapshots {
                          path: "/Applications/Meeting Room.app", signature: known),
             PrivacyGrant(access: .control, client: "com.meadow.tidy", name: "Window Tidier",
                          path: "/Applications/Window Tidier.app", signature: known),
+            // Left over from an app that's been removed.
+            PrivacyGrant(access: .screen, client: "com.example.recorder", name: "com.example.recorder",
+                         concerns: [.notInstalled]),
         ]
         return report
     }

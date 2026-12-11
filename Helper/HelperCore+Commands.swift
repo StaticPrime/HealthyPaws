@@ -37,6 +37,8 @@ extension HelperCore {
         case .updateDefinitions:
             await withCheckedContinuation { done in updateDefinitions { done.resume() } }
         case .macHealth: return HelperReply(health: healthReport)
+        case let .removePermission(client, access):
+            return await HelperReply(error: removePermission(access, from: client))
         case .integrations: return await HelperReply(integrations: integrations())
         case let .setIntegration(partner, on): setIntegration(partner, on)
         case let .networkSummary(finding): return await HelperReply(network: networkSummary(finding))

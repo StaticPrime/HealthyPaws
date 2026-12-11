@@ -1,7 +1,7 @@
 import Foundation
 
 /// Who macOS lets watch or control the Mac, from its own records of what's been allowed. Reading them needs Full Disk
-/// Access, and nothing in them is changed.
+/// Access, and they're only read (see `LeftoverPermission` for the one thing that changes them).
 public enum PrivacyCheck {
     /// The grants in these databases, with who holds each looked up. `locate` finds an app from its bundle identifier.
     /// `unread` is the databases that are there but couldn't be read.
@@ -28,7 +28,7 @@ public enum PrivacyCheck {
         var seen = Set<String>()
         let grants = rows.compactMap { row -> PrivacyGrant? in
             guard seen.insert(row.access.rawValue + "|" + row.client).inserted else { return nil }
-            let path = row.isPath ? row.client : locate(row.client)
+            let path = row.isPath ? row.client : locate(row.client).flatMap { LeftoverPermission.isStandIn($0) ? nil : $0 }
             let name = path.map { (($0 as NSString).lastPathComponent as NSString).deletingPathExtension } ?? row.client
             var grant = PrivacyGrant(access: row.access, client: row.client, name: name, path: path)
             if let path, FileManager.default.fileExists(atPath: path) {
