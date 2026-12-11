@@ -2,10 +2,13 @@
 import Foundation
 import HealthyPawsKit
 import PawsWire
+import PuggleLink
 
 /// `HealthyPaws Helper -HPSelfTest <folder>` scans files it makes in that folder with the real engines and services,
 /// moves what's flagged to a Dog House there, restores it, and exits with 1 if anything isn't as it should be. It
-/// touches nothing outside the folder but the definitions, which it updates as the Helper would.
+/// touches nothing outside the folder but the definitions, which it updates as the Helper would. Give it a folder in your
+/// home folder: under /tmp, which protection takes for a temporary folder, some of its checks fail. An installed
+/// HealthyPaws would move the test files to its own Dog House, so pause its Helper while this runs.
 @MainActor
 enum HelperSelfTest {
     private static var failures = 0
@@ -139,6 +142,68 @@ enum HelperSelfTest {
         await withCheckedContinuation { done in fresh.updateDefinitions { done.resume() } }
         try await protection(folder, core: fresh, eicar: eicar, marked: marked)
 
+        let linked = try HelperCore(folder: folder.appendingPathComponent("records/link", isDirectory: true))
+        await withCheckedContinuation { done in linked.updateDefinitions { done.resume() } }
+        try await link(folder, core: linked, eicar: eicar, marked: marked)
+
+        core.scanner.close()
+        core.engine.close()
+    }
+
+    // MARK: What other apps ask
+
+    private static func link(_ folder: URL, core: HelperCore, eicar: String, marked: String) async throws {
+        print("HealthyPaws Link…")
+        // The scanner the last checks let go of takes a moment to leave: it mustn't take this one with it.
+        try await Task.sleep(for: .seconds(4))
+        let files = FileManager.default
+        let area = folder.appendingPathComponent("link", isDirectory: true)
+        if files.fileExists(atPath: area.path) { try run("/bin/chmod", ["-R", "u+rwX", area.path]) }
+        try? files.removeItem(at: area)
+        let contents = area.appendingPathComponent("Reported.app/Contents")
+        try files.createDirectory(at: contents.appendingPathComponent("MacOS"), withIntermediateDirectories: true)
+        func write(_ url: URL, _ text: String) throws { try Data(text.utf8).write(to: url) }
+        let attachment = area.appendingPathComponent("attachment.com"), clean = area.appendingPathComponent("clean.sh")
+        let script = area.appendingPathComponent("script.sh")
+        try write(attachment, eicar)
+        try write(clean, "#!/bin/sh\necho clean\n")
+        try write(script, marked)
+        let program = contents.appendingPathComponent("MacOS/Reported")
+        try write(program, marked)
+        try files.setAttributes([.posixPermissions: 0o755], ofItemAtPath: program.path)
+        try write(contents.appendingPathComponent("Info.plist"), "<plist version=\"1.0\"><dict></dict></plist>")
+
+        func scan(_ url: URL) async throws -> LinkVerdict {
+            await core.linkScan(try FileHandle(forReadingFrom: url), ScanFileRequest(name: url.lastPathComponent, caller: .pMail))
+        }
+        check(core.linkStatus.isReady, "it says it's ready")
+        let flagged = try await scan(attachment)
+        check(flagged.result == .threat && flagged.canMove && flagged.threats.first?.reason.isEmpty == false,
+              "an attachment is flagged, with a reason (\(flagged.result.rawValue) \(flagged.error ?? ""))")
+        let fine = try await scan(clean)
+        check(fine.result == .clean && fine.checked == 1, "a clean one isn't (\(fine.result.rawValue) \(fine.error ?? ""))")
+        let ruled = try await scan(script)
+        check(ruled.result == .threat && ruled.threats.first?.type == "mac", "Apple's rules are used too (\(ruled.result.rawValue))")
+        let asked = await core.integrations()
+        check(asked.pMailAsked != nil && core.openFindings.isEmpty, "asking is noted, and nothing is left to decide here")
+
+        let moved = await core.linkMove(flagged.id)
+        check(moved.error == nil && !files.fileExists(atPath: attachment.path),
+              "the attachment goes to the Dog House when asked \(moved.error ?? "")")
+        check((try? core.dogHouse.items().count) == 1, "and is there")
+        let again = await core.linkMove(flagged.id)
+        check(again.error != nil, "once")
+
+        let report = ReportRequest(path: program.path, evidence: [LinkEvidence(kind: .blocklisted, detail: "bad.example")],
+                                   caller: .guardDog)
+        let verdict = await core.linkReport(report)
+        check(verdict.result == .threat && verdict.threats.count == 1,
+              "a reported program is checked (\(verdict.result.rawValue) \(verdict.error ?? ""))")
+        check(core.openFindings.first?.evidence == ["GuardDog saw it reach bad.example, which is on a blocklist."]
+              && core.openFindings.first?.appPath?.hasSuffix("/Reported.app") == true, "and kept with what was seen of it")
+        check(files.fileExists(atPath: program.path), "and left where it is, for the person to decide")
+        let nothing = await core.linkReport(ReportRequest(path: area.path + "/nothing", evidence: [], caller: .tool))
+        check(nothing.result == .failed, "a program that isn't there is said so")
         core.scanner.close()
         core.engine.close()
     }

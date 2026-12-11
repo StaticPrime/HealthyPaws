@@ -1,5 +1,6 @@
 import Foundation
 import PawsWire
+import PuggleLink
 
 // How the window and HealthyPaws Helper talk: one request each way, each a value below as JSON. The Helper's listener
 // lets in only HealthyPaws' own app, checked by its code signature.
@@ -32,6 +33,12 @@ public enum HelperCommand: Codable, Sendable, Equatable {
     case updateDefinitions
     /// The Mac health report, and a fresh look at everything it covers.
     case macHealth, checkHealth
+    /// How GuardDog and PMail stand with HealthyPaws.
+    case integrations
+    /// What GuardDog has seen the program of a finding do.
+    case networkSummary(finding: UUID)
+    /// Has GuardDog deny the programs of these findings every connection. Only once the person has asked for it.
+    case cutOff(findings: [UUID])
     case checkForUpdates
     case clearHistory
     /// Closes the Helper, so the next connection opens it again: after an update, or after Full Disk Access is given.
@@ -118,14 +125,39 @@ public struct HelperReply: Codable, Sendable {
     public var dogHouse: [DogHouseItem]?
     public var history: HistoryPage?
     public var health: HealthReport?
+    public var integrations: IntegrationsStatus?
+    public var network: NetworkSummary?
 
     public init(error: String? = nil, snapshot: HelperSnapshot? = nil, dogHouse: [DogHouseItem]? = nil,
-                history: HistoryPage? = nil, health: HealthReport? = nil) {
+                history: HistoryPage? = nil, health: HealthReport? = nil, integrations: IntegrationsStatus? = nil,
+                network: NetworkSummary? = nil) {
         self.error = error
         self.snapshot = snapshot
         self.dogHouse = dogHouse
         self.history = history
         self.health = health
+        self.integrations = integrations
+        self.network = network
+    }
+}
+
+/// How GuardDog and PMail stand with HealthyPaws.
+public struct IntegrationsStatus: Codable, Sendable, Equatable {
+    public var guardDogInstalled: Bool
+    /// GuardDog answers HealthyPaws' questions.
+    public var guardDogLinked: Bool
+    public var pMailInstalled: Bool
+    /// When each last asked HealthyPaws to check something.
+    public var guardDogAsked: Date?
+    public var pMailAsked: Date?
+
+    public init(guardDogInstalled: Bool = false, guardDogLinked: Bool = false, pMailInstalled: Bool = false,
+                guardDogAsked: Date? = nil, pMailAsked: Date? = nil) {
+        self.guardDogInstalled = guardDogInstalled
+        self.guardDogLinked = guardDogLinked
+        self.pMailInstalled = pMailInstalled
+        self.guardDogAsked = guardDogAsked
+        self.pMailAsked = pMailAsked
     }
 }
 

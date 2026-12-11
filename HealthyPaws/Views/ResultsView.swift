@@ -1,5 +1,6 @@
 import AppKit
 import HealthyPawsKit
+import PuggleLink
 import SwiftUI
 
 /// How the last scan went, and what's still waiting from it.
@@ -94,9 +95,17 @@ struct FindingsList: View {
     var done: (() -> Void)?
     @State private var allowing = false
     @State private var working = false
+    /// Ticked by the person: GuardDog is to cut off what's moved.
+    @State private var cutsOff = false
 
     private var findings: [Finding] { model.openFindings }
     private var chosen: [UUID] { findings.map(\.id).filter { !model.leftOut.contains($0) } }
+
+    /// Offered when GuardDog can be asked, and something chosen is a program it could cut off.
+    private var canCutOff: Bool {
+        model.integrations?.guardDogLinked == true
+            && findings.contains { !model.leftOut.contains($0.id) && LinkChecks.isProgram($0.appPath ?? $0.path) }
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -106,7 +115,7 @@ struct FindingsList: View {
                     StealerAdviceView(isOpen: done != nil)
                 }
                 ForEach(findings) { finding in
-                    FindingRow(finding: finding, isChosen: Binding(
+                    FindingRow(finding: finding, model: model, isChosen: Binding(
                         get: { !model.leftOut.contains(finding.id) },
                         set: { chosen in
                             if chosen { model.leftOut.remove(finding.id) } else { model.leftOut.insert(finding.id) }
@@ -116,8 +125,9 @@ struct FindingsList: View {
             .scrollContentBackground(.hidden)
             actions
         }
+        .task { await model.loadIntegrations() }
         .confirmationDialog("Always allow \(Words.count(chosen.count, "item"))?", isPresented: $allowing) {
-            Button("Always Allow") { act(.alwaysAllow(findings: chosen)) }
+            Button("Always Allow") { act([.alwaysAllow(findings: chosen)]) }
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("HealthyPaws won’t flag these again, unless they change. Only do this for files you trust.")
@@ -132,10 +142,19 @@ struct FindingsList: View {
             }
             Spacer()
             if working { ProgressView().controlSize(.small) }
+            if canCutOff {
+                Toggle("Also cut off from the internet", isOn: $cutsOff)
+                    .toggleStyle(.checkbox)
+                    .help("GuardDog will deny the programs you move every connection.")
+            }
             Button("Always Allow…") { allowing = true }
                 .disabled(chosen.isEmpty)
             // Return moves them only once the scan is over: the list can appear at any moment while it runs.
-            Button("Move to Dog House") { act(.moveToDogHouse(findings: chosen)) }
+            Button("Move to Dog House") {
+                // Cut off first: GuardDog knows a program by what's there now.
+                act(canCutOff && cutsOff ? [.cutOff(findings: chosen), .moveToDogHouse(findings: chosen)]
+                    : [.moveToDogHouse(findings: chosen)])
+            }
                 .buttonStyle(.borderedProminent)
                 .keyboardShortcut(done == nil ? nil : .defaultAction)
                 .disabled(chosen.isEmpty)
@@ -146,10 +165,10 @@ struct FindingsList: View {
         .background(.bar)
     }
 
-    private func act(_ command: HelperCommand) {
+    private func act(_ commands: [HelperCommand]) {
         working = true
         Task {
-            await model.send(command)
+            for command in commands { await model.send(command) }
             working = false
         }
     }
@@ -157,7 +176,10 @@ struct FindingsList: View {
 
 private struct FindingRow: View {
     let finding: Finding
+    let model: AppModel
     @Binding var isChosen: Bool
+    /// What GuardDog has seen the program do.
+    @State private var network: NetworkSummary?
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
@@ -178,6 +200,12 @@ private struct FindingRow: View {
                 if let origin {
                     Label(origin, systemImage: "arrow.down.circle").font(.caption).foregroundStyle(Theme.textSecondary)
                 }
+                ForEach(finding.evidence ?? [], id: \.self) { sentence in
+                    Label(sentence, systemImage: "network").font(.caption).foregroundStyle(Theme.caution)
+                }
+                if let connections {
+                    Label(connections, systemImage: "dog").font(.caption).foregroundStyle(Theme.textSecondary)
+                }
                 if let app = finding.appPath {
                     Label("The whole of \((app as NSString).lastPathComponent) will be moved.", systemImage: "app")
                         .font(.caption).foregroundStyle(Theme.textSecondary)
@@ -196,6 +224,11 @@ private struct FindingRow: View {
         }
         .padding(.vertical, 6)
         .contextMenu { actions }
+        .task(id: model.integrations?.guardDogLinked) {
+            guard model.integrations?.guardDogLinked == true, LinkChecks.isProgram(finding.appPath ?? finding.path)
+            else { return }
+            network = await model.networkSummary(finding)
+        }
     }
 
     @ViewBuilder private var actions: some View {
@@ -218,6 +251,18 @@ private struct FindingRow: View {
         case let (nil, site?): return "Downloaded from \(site)"
         default: return nil
         }
+    }
+
+    /// What GuardDog has seen the program do, in a line.
+    private var connections: String? {
+        guard let network else { return nil }
+        var parts: [String] = []
+        if let first = network.firstSeen { parts.append("first seen \(first.formatted(.relative(presentation: .named)))") }
+        parts.append(network.destinations.isEmpty ? "no connections seen"
+            : "reached \(Words.count(network.destinations.count, "place"))")
+        let blocked = network.destinations.filter(\.isBlocklisted).map(\.host)
+        if let first = blocked.first { parts.append("\(blocked.count) on a blocklist (\(first))") }
+        return "GuardDog: " + parts.joined(separator: ", ")
     }
 
     /// Searches the web for the threat's name, and nothing about the file.

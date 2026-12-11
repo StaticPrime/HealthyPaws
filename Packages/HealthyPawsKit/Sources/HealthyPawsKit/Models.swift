@@ -162,6 +162,8 @@ public struct Finding: Codable, Sendable, Identifiable, Equatable {
     public var automatic: Bool?
     /// The SHA-256 of the file as it was checked, so what has since replaced it isn't taken for it.
     public var hash: String?
+    /// What another app saw of the program, in sentences to show. Nil when none reported it.
+    public var evidence: [String]?
 
     public init(id: UUID = UUID(), scanID: UUID, path: String, name: String, source: DetectionSource,
                 severity: Severity = .threat, state: FindingState = .open, date: Date, size: Int64 = 0,

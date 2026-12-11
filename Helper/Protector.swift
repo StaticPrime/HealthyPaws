@@ -474,11 +474,14 @@ final class Protector {
         core.reload()
         if !outcome.moved.isEmpty { core.onNotice(.moved(outcome.moved)) }
         let new = outcome.left.filter { told.insert($0.path + "\n" + $0.name).inserted }
-        if !new.isEmpty { core.onNotice(.attention(new, reason: outcome.reason)) }
+        if !new.isEmpty {
+            core.onNotice(.attention(new, reason: outcome.reason))
+            core.askGuardDogToWatch(new)
+        }
     }
 
     /// Findings as the scan's threads report them.
-    private nonisolated final class Collected: @unchecked Sendable {
+    nonisolated final class Collected: @unchecked Sendable {
         private let lock = NSLock()
         private var findings: [Finding] = []
 

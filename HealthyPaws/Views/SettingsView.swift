@@ -21,6 +21,9 @@ struct SettingsView: View {
             dogHouse
                 .tabItem { Label("Dog House", systemImage: "house") }
                 .tag(AppModel.SettingsTab.dogHouse)
+            IntegrationsView(model: model)
+                .tabItem { Label("Integrations", systemImage: "app.connected.to.app.below.fill") }
+                .tag(AppModel.SettingsTab.integrations)
         }
         .frame(width: 560, height: 520)
         .tint(Theme.accent)

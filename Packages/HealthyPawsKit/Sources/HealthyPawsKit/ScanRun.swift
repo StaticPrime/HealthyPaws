@@ -24,7 +24,7 @@ public final class ScanRun: @unchecked Sendable {
         public var expectedFiles: Int?
         /// How many files are checked at once.
         public var width = max(2, min(4, ProcessInfo.processInfo.activeProcessorCount / 2))
-        public var maximumSize: Int64 = 500 * 1024 * 1024
+        public var maximumSize = LinkChecks.largestFile
         /// Browsers' folders besides the well-known ones, so their history and cookies stay unread.
         public var browsers: [String] = []
         /// When set, only the files it says are wanted are read.
@@ -350,17 +350,21 @@ public final class ScanRun: @unchecked Sendable {
         }
     }
 
+    /// What the two engines' answers about a file come to: Apple's rules first, then the virus definitions. Nil when
+    /// neither matched.
+    public static func detection(definitions: ScanReply, rules: EngineScanReply)
+        -> (name: String, source: DetectionSource, severity: Severity)? {
+        if let match = rules.matches.first {
+            return (Threats.appleName(rule: match.rule, description: match.description), .appleRules, .threat)
+        }
+        guard definitions.verdict == .threat || definitions.verdict == .suspicious else { return nil }
+        return (definitions.name ?? "Unnamed", .definitions, definitions.verdict == .threat ? .threat : .suspicious)
+    }
+
     private func finish(path: String, file: FileHandle, wraps: Bool, identity: ScanCache.Identity, definitions: ScanReply,
                         rules: EngineScanReply) {
-        var detection: (name: String, source: DetectionSource, severity: Severity)?
-        if let match = rules.matches.first {
-            detection = (Threats.appleName(rule: match.rule, description: match.description), .appleRules, .threat)
-        } else if definitions.verdict == .threat || definitions.verdict == .suspicious {
-            detection = (definitions.name ?? "Unnamed", .definitions,
-                         definitions.verdict == .threat ? .threat : .suspicious)
-        }
         with { $0.progress.checked += 1 }
-        guard let detection else {
+        guard let detection = Self.detection(definitions: definitions, rules: rules) else {
             if definitions.verdict == .failed || rules.error != nil {
                 with { $0.unreadable += 1 }
             } else {

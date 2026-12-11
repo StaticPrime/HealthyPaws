@@ -2,6 +2,7 @@ import AppKit
 import HealthyPawsKit
 import Observation
 import PawsWire
+import PuggleLink
 import UniformTypeIdentifiers
 
 /// What the editor is changing: one of the built-in scans, or one of the person's own.
@@ -50,7 +51,7 @@ final class AppModel {
         }
     }
 
-    enum SettingsTab: String { case general, protection, notifications, dogHouse }
+    enum SettingsTab: String { case general, protection, notifications, dogHouse, integrations }
 
     /// The parts of the Mac Health page.
     enum HealthPart: CaseIterable {
@@ -74,6 +75,9 @@ final class AppModel {
     private(set) var dogHouse: [DogHouseItem] = []
     private(set) var history = HistoryPage()
     private(set) var macHealth: HealthReport?
+    /// How GuardDog and PMail stand with HealthyPaws, once asked.
+    private(set) var integrations: IntegrationsStatus?
+    @ObservationIgnored private var sampleNetwork: NetworkSummary?
     private(set) var helper = HelperRegistration.State.enabled
     /// Something that went wrong, to say once.
     var problem: String?
@@ -242,6 +246,18 @@ final class AppModel {
         Task {
             if let report = await connection.send(.macHealth)?.health { macHealth = report }
         }
+    }
+
+    /// How GuardDog and PMail stand: asked when it's wanted, as the answer takes asking GuardDog.
+    func loadIntegrations() async {
+        guard !isSample, let status = await connection.send(.integrations)?.integrations else { return }
+        integrations = status
+    }
+
+    /// What GuardDog has seen the program of a finding do.
+    func networkSummary(_ finding: Finding) async -> NetworkSummary? {
+        guard !isSample else { return sampleNetwork }
+        return await connection.send(.networkSummary(finding: finding.id))?.network
     }
 
     /// Has the Mac looked over again if the apps haven't been gone through today.
@@ -416,9 +432,12 @@ final class AppModel {
 
     #if DEBUG
     /// Shows made-up records, for pictures of the window. Nothing is asked of the Helper.
-    func show(sample: HelperSnapshot, dogHouse: [DogHouseItem], history: HistoryPage, macHealth: HealthReport) {
+    func show(sample: HelperSnapshot, dogHouse: [DogHouseItem], history: HistoryPage, macHealth: HealthReport,
+              integrations: IntegrationsStatus, network: NetworkSummary?) {
         isSample = true
         snapshot = sample
+        self.integrations = integrations
+        sampleNetwork = network
         self.macHealth = macHealth
         self.dogHouse = dogHouse
         self.history = history

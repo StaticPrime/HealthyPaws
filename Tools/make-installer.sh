@@ -63,11 +63,19 @@ ENGINE="$HELPER/Contents/XPCServices/Engine.xpc"
 SCANNER="$HELPER/Contents/XPCServices/Scanner.xpc"
 UPDATER="$HELPER/Contents/XPCServices/Updater.xpc"
 INSTALLER_SERVICE="$APP/Contents/XPCServices/UpdateInstaller.xpc"
+TOOL="$APP/Contents/Helpers/healthypaws"
 for part in "$HELPER" "$ENGINE" "$SCANNER" "$UPDATER" "$INSTALLER_SERVICE"; do
     [ -d "$part" ] || fail "the app has no $(basename "$part") ($part)"
 done
 PROGRAM=$(/usr/libexec/PlistBuddy -c "Print :BundleProgram" "$AGENT" 2>/dev/null) || fail "the Helper's launch agent names no program"
 [ -x "$APP/$PROGRAM" ] || fail "the Helper's launch agent starts $PROGRAM, which isn't in the app"
+/usr/libexec/PlistBuddy -c "Print :MachServices:com.pugglesoft.HealthyPaws.Link" "$AGENT" > /dev/null 2>&1 \
+    || fail "the Helper's launch agent doesn't offer HealthyPaws Link, so no other app could ask it anything"
+# The Helper lets the healthypaws command in by the identifier in its signature, which comes from the Info.plist built
+# into it.
+[ -x "$TOOL" ] || fail "the app has no healthypaws command ($TOOL)"
+[ "$(codesign -dv "$TOOL" 2>&1 | sed -n 's/^Identifier=//p')" = com.pugglesoft.HealthyPaws.cli ] \
+    || fail "the healthypaws command isn't signed as com.pugglesoft.HealthyPaws.cli, so the Helper wouldn't let it in"
 [ -f "$SCANNER/Contents/Resources/clamav.crt" ] && [ -f "$UPDATER/Contents/Resources/clamav.crt" ] \
     || fail "the Scanner or the Updater lacks Cisco's certificate, so no definitions would load"
 [ -f "$APP/Contents/Resources/licenses/HealthyPaws-GPL-3.0.txt" ] && [ -f "$APP/Contents/Resources/licenses/clamav/COPYING.txt" ] \
@@ -129,7 +137,7 @@ if [ -n "${DEVELOPER_ID_APPLICATION:-}" ]; then
     [ -z "$TEAM" ] || [ "$TEAM" = "$BUILT_FOR" ] \
         || fail "the app was built for team $BUILT_FOR: set HEALTHYPAWS_TEAM_ID to $TEAM (Config/Release.xcconfig)"
     echo "Signing HealthyPaws with the Developer ID…"
-    for part in "$ENGINE" "$SCANNER" "$UPDATER" "$HELPER" "$INSTALLER_SERVICE" "$APP"; do sign "$part"; done
+    for part in "$ENGINE" "$SCANNER" "$UPDATER" "$HELPER" "$INSTALLER_SERVICE" "$TOOL" "$APP"; do sign "$part"; done
     codesign --verify --strict --deep "$APP"
 fi
 

@@ -7,6 +7,7 @@ import PawsWire
 final class HelperDelegate: NSObject, NSApplicationDelegate {
     private var core: HelperCore!
     private var server: HelperServer!
+    private var link: LinkServer!
     private var menuBar: MenuBar!
     private var updates: HelperUpdates!
     private var notices: Notices!
@@ -41,6 +42,7 @@ final class HelperDelegate: NSObject, NSApplicationDelegate {
             exit(0)
         }
         server = HelperServer(core: core)
+        link = LinkServer(core: core)
         menuBar = MenuBar(core: core)
         updates = HelperUpdates()
         updates.onChange = { [weak self] in self?.core.updateAvailable = self?.updates.available }
@@ -52,7 +54,9 @@ final class HelperDelegate: NSObject, NSApplicationDelegate {
         notices = Notices(core: core)
         core.onNotice = { [weak self] in self?.notices.tell($0) }
         server.onClientsChanged = { [weak self] in self?.changed() }
+        link.onClientsChanged = { [weak self] in self?.changed() }
         server.start()
+        link.start()
         core.start()
         updates.start()
         if !core.settings.startAtLogin { leaveIfNobodyNeedsIt(after: 5) }
@@ -64,7 +68,7 @@ final class HelperDelegate: NSObject, NSApplicationDelegate {
         // With "Start at login" off, the paw shows only while HealthyPaws is being used.
         let inUse = core.settings.startAtLogin || server.clientCount > 0 || core.isScanning
         menuBar.refresh(visible: core.settings.showsMenuBarIcon && inUse)
-        if core.settings.startAtLogin || server.clientCount > 0 || core.isScanning {
+        if core.settings.startAtLogin || isNeeded {
             leaving?.cancel()
             leaving = nil
         } else if leaving == nil {
@@ -72,13 +76,18 @@ final class HelperDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    /// Quits when "Start at login" is off and nothing is going on. launchd opens it again when the window connects.
+    /// The window is open, a scan is on, or another app is asking something.
+    private var isNeeded: Bool {
+        server.clientCount > 0 || core.isScanning || link.clientCount > 0 || core.linkChecks > 0
+    }
+
+    /// Quits when "Start at login" is off and nothing is going on. launchd opens it again when the window, GuardDog or
+    /// PMail connects.
     private func leaveIfNobodyNeedsIt(after seconds: Double) {
         leaving?.cancel()
         leaving = Task { [weak self] in
             try? await Task.sleep(for: .seconds(seconds))
-            guard !Task.isCancelled, let self, !core.settings.startAtLogin, server.clientCount == 0,
-                  !core.isScanning else { return }
+            guard !Task.isCancelled, let self, !core.settings.startAtLogin, !isNeeded else { return }
             NSApp.terminate(nil)
         }
     }

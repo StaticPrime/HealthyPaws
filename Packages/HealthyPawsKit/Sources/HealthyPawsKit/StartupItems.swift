@@ -3,7 +3,7 @@ import Foundation
 
 /// What starts by itself on this Mac, and what's running now: where a scan looks first.
 public enum StartupItems {
-    private static let folders = ["/Library/LaunchAgents", "/Library/LaunchDaemons"]
+    public static let folders = ["/Library/LaunchAgents", "/Library/LaunchDaemons"]
     private static let profiles = [".zshenv", ".zprofile", ".zshrc", ".zlogin", ".bash_profile", ".bashrc", ".profile"]
 
     /// The launch agents and daemons, the programs they start, and the shell profiles.
@@ -26,6 +26,19 @@ public enum StartupItems {
         let program = plist["Program"] as? String ?? (plist["ProgramArguments"] as? [String])?.first
         guard let program, program.hasPrefix("/") else { return nil }
         return program
+    }
+
+    /// The launch agents and daemons that start the program at `path`, or one inside it.
+    public static func starting(_ path: String, home: String, folders: [String] = folders) -> [String] {
+        var found: [String] = []
+        for folder in folders + [home + "/Library/LaunchAgents"] {
+            for name in (try? FileManager.default.contentsOfDirectory(atPath: folder)) ?? [] where name.hasSuffix(".plist") {
+                let plist = folder + "/" + name
+                guard let program = program(inPlistAt: plist), program == path || program.hasPrefix(path + "/") else { continue }
+                found.append(plist)
+            }
+        }
+        return found.sorted()
     }
 
     /// The programs running now, except macOS's own.

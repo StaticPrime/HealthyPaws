@@ -27,6 +27,11 @@
 		48500000000000000000006F /* HealthyPaws Helper.app */ = {isa = PBXBuildFile; fileRef = 485000000000000000000025; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		485000000000000000000071 /* launch agent */ = {isa = PBXBuildFile; fileRef = 485000000000000000000011; };
 		485000000000000000000073 /* UpdateInstaller.xpc */ = {isa = PBXBuildFile; fileRef = 485000000000000000000024; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		485100000000000000000006 /* PuggleLink in Frameworks */ = {isa = PBXBuildFile; productRef = 485100000000000000000005; };
+		485100000000000000000008 /* PuggleLink in Frameworks */ = {isa = PBXBuildFile; productRef = 485100000000000000000007; };
+		48510000000000000000000A /* PawsWire in Frameworks */ = {isa = PBXBuildFile; productRef = 485100000000000000000009; };
+		485100000000000000000013 /* healthypaws in Embed Tools */ = {isa = PBXBuildFile; fileRef = 485100000000000000000002; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
+		485100000000000000000101 /* PuggleLink in Frameworks */ = {isa = PBXBuildFile; productRef = 485100000000000000000100; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -64,6 +69,13 @@
 			proxyType = 1;
 			remoteGlobalIDString = 485000000000000000000018;
 			remoteInfo = UpdateInstaller;
+		};
+		485100000000000000000011 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 485000000000000000000001;
+			proxyType = 1;
+			remoteGlobalIDString = 485100000000000000000001;
+			remoteInfo = healthypaws;
 		};
 /* End PBXContainerItemProxy section */
 
@@ -114,6 +126,17 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		485100000000000000000014 /* Embed Tools */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = Contents/Helpers;
+			dstSubfolderSpec = 1;
+			files = (
+				485100000000000000000013,
+			);
+			name = "Embed Tools";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
@@ -128,6 +151,7 @@
 		485000000000000000000024 /* UpdateInstaller.xpc */ = {isa = PBXFileReference; explicitFileType = "wrapper.xpc-service"; includeInIndex = 0; path = UpdateInstaller.xpc; sourceTree = BUILT_PRODUCTS_DIR; };
 		485000000000000000000025 /* HealthyPaws Helper.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "HealthyPaws Helper.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 		485000000000000000000026 /* HealthyPaws.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = HealthyPaws.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		485100000000000000000002 /* healthypaws */ = {isa = PBXFileReference; explicitFileType = "compiled.mach-o.executable"; includeInIndex = 0; path = healthypaws; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -176,6 +200,13 @@
 				Info.plist,
 			);
 			target = 485000000000000000000018;
+		};
+		485100000000000000000004 /* Exceptions for CommandLine */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+			);
+			target = 485100000000000000000001;
 		};
 /* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
@@ -238,6 +269,14 @@
 			path = UpdateInstaller;
 			sourceTree = "<group>";
 		};
+		485100000000000000000003 /* CommandLine */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				485100000000000000000004,
+			);
+			path = CommandLine;
+			sourceTree = "<group>";
+		};
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -281,6 +320,7 @@
 				485000000000000000000052,
 				485000000000000000000054,
 				485000000000000000000056,
+				485100000000000000000006,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -291,6 +331,16 @@
 				485000000000000000000066,
 				485000000000000000000068,
 				48500000000000000000006A,
+				485100000000000000000101,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		48510000000000000000000C /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				485100000000000000000008,
+				48510000000000000000000A,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -312,6 +362,7 @@
 				485000000000000000000004,
 				485000000000000000000006,
 				485000000000000000000003,
+				485100000000000000000003,
 			);
 			sourceTree = "<group>";
 		};
@@ -350,6 +401,7 @@
 				485000000000000000000024,
 				485000000000000000000025,
 				485000000000000000000026,
+				485100000000000000000002,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -477,6 +529,7 @@
 				485000000000000000000051,
 				485000000000000000000053,
 				485000000000000000000055,
+				485100000000000000000005,
 			);
 			productName = HealthyPawsHelper;
 			productReference = 485000000000000000000025;
@@ -492,12 +545,14 @@
 				485000000000000000000070,
 				485000000000000000000072,
 				485000000000000000000074,
+				485100000000000000000014,
 			);
 			buildRules = (
 			);
 			dependencies = (
 				485000000000000000000062,
 				485000000000000000000064,
+				485100000000000000000012,
 			);
 			fileSystemSynchronizedGroups = (
 				485000000000000000000007,
@@ -508,10 +563,35 @@
 				485000000000000000000065,
 				485000000000000000000067,
 				485000000000000000000069,
+				485100000000000000000100,
 			);
 			productName = HealthyPaws;
 			productReference = 485000000000000000000026;
 			productType = "com.apple.product-type.application";
+		};
+		485100000000000000000001 /* healthypaws */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 485100000000000000000010;
+			buildPhases = (
+				48510000000000000000000B,
+				48510000000000000000000C,
+				48510000000000000000000D,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				485100000000000000000003,
+			);
+			name = healthypaws;
+			packageProductDependencies = (
+				485100000000000000000007,
+				485100000000000000000009,
+			);
+			productName = healthypaws;
+			productReference = 485100000000000000000002;
+			productType = "com.apple.product-type.tool";
 		};
 /* End PBXNativeTarget section */
 
@@ -523,6 +603,9 @@
 				LastSwiftUpdateCheck = 2720;
 				LastUpgradeCheck = 2720;
 				TargetAttributes = {
+					485100000000000000000001 = {
+						CreatedOnToolsVersion = 27.2;
+					};
 					48500000000000000000001A = {
 						CreatedOnToolsVersion = 27.2;
 					};
@@ -566,6 +649,7 @@
 				485000000000000000000016,
 				485000000000000000000017,
 				485000000000000000000018,
+				485100000000000000000001,
 			);
 		};
 /* End PBXProject section */
@@ -616,6 +700,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		48510000000000000000000D /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
@@ -661,6 +752,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		48510000000000000000000B /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -688,6 +786,11 @@
 			isa = PBXTargetDependency;
 			target = 485000000000000000000018;
 			targetProxy = 485000000000000000000063;
+		};
+		485100000000000000000012 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 485100000000000000000001;
+			targetProxy = 485100000000000000000011;
 		};
 /* End PBXTargetDependency section */
 
@@ -1160,6 +1263,44 @@
 			};
 			name = Release;
 		};
+		48510000000000000000000E /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CREATE_INFOPLIST_SECTION_IN_BINARY = YES;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_HARDENED_RUNTIME = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = CommandLine/Info.plist;
+				INFOPLIST_KEY_NSHumanReadableCopyright = "Copyright © 2026 PuggleSoft. Released under the GNU General Public License v3.";
+				MARKETING_VERSION = 1.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.pugglesoft.HealthyPaws.cli;
+				PRODUCT_MODULE_NAME = HealthyPawsTool;
+				PRODUCT_NAME = healthypaws;
+				SKIP_INSTALL = YES;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_VERSION = 6.0;
+			};
+			name = Debug;
+		};
+		48510000000000000000000F /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CREATE_INFOPLIST_SECTION_IN_BINARY = YES;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_HARDENED_RUNTIME = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = CommandLine/Info.plist;
+				INFOPLIST_KEY_NSHumanReadableCopyright = "Copyright © 2026 PuggleSoft. Released under the GNU General Public License v3.";
+				MARKETING_VERSION = 1.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.pugglesoft.HealthyPaws.cli;
+				PRODUCT_MODULE_NAME = HealthyPawsTool;
+				PRODUCT_NAME = healthypaws;
+				SKIP_INSTALL = YES;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_VERSION = 6.0;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -1226,6 +1367,15 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
+		485100000000000000000010 /* Build configuration list for PBXNativeTarget healthypaws */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				48510000000000000000000E,
+				48510000000000000000000F,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
 /* End XCConfigurationList section */
 
 /* Begin XCLocalSwiftPackageReference section */
@@ -1279,6 +1429,22 @@
 		485000000000000000000069 /* PuggleUpdate */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = PuggleUpdate;
+		};
+		485100000000000000000005 /* PuggleLink */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = PuggleLink;
+		};
+		485100000000000000000007 /* PuggleLink */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = PuggleLink;
+		};
+		485100000000000000000009 /* PawsWire */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = PawsWire;
+		};
+		485100000000000000000100 /* PuggleLink */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = PuggleLink;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

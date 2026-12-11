@@ -2,6 +2,7 @@
 import AppKit
 import HealthyPawsKit
 import PawsWire
+import PuggleLink
 import SwiftUI
 
 /// `HealthyPaws -HPSnapshots <folder>` draws the window's pages with made-up records to PNGs in the folder, light and
@@ -21,7 +22,12 @@ enum Snapshots {
                 NSApp.appearance = NSAppearance(named: appearance)
                 for shot in shots {
                     let model = AppModel()
-                    model.show(sample: shot.snapshot, dogHouse: dogHouse, history: history, macHealth: macHealth)
+                    // A linked shot is a Mac whose GuardDog can be asked.
+                    model.show(sample: shot.snapshot, dogHouse: dogHouse, history: history, macHealth: macHealth,
+                               integrations: IntegrationsStatus(guardDogInstalled: true, guardDogLinked: shot.linked,
+                                                                pMailInstalled: true,
+                                                                guardDogAsked: shot.linked ? Date() - 7200 : nil),
+                               network: shot.linked ? network : nil)
                     model.healthPart = shot.part
                     model.page = shot.page
                     model.settingsTab = shot.tab ?? .general
@@ -54,6 +60,7 @@ enum Snapshots {
         var targets: [URL] = []
         var part = AppModel.HealthPart.startup
         var editing: ScanProfile?
+        var linked = false
         var size = NSSize(width: 980, height: 780)
     }
 
@@ -170,8 +177,27 @@ enum Snapshots {
         all.append(Shot(name: "settings-general", snapshot: ready, tab: .general, size: NSSize(width: 560, height: 520)))
         all.append(Shot(name: "settings-protection", snapshot: ready, tab: .protection, size: NSSize(width: 560, height: 520)))
         all.append(Shot(name: "settings-notifications", snapshot: ready, tab: .notifications, size: NSSize(width: 560, height: 520)))
+        all.append(Shot(name: "settings-integrations", snapshot: ready, tab: .integrations, size: NSSize(width: 560, height: 520)))
+        all.append(Shot(name: "settings-integrations-linked", snapshot: ready, tab: .integrations, linked: true,
+                        size: NSSize(width: 560, height: 520)))
+        // A program that's there, so what GuardDog can do about one is offered.
+        var reported = found
+        var program = Finding(scanID: scan, path: "/System/Applications/Chess.app/Contents/MacOS/Chess",
+                              name: "Osx.Trojan.Amos-10012345-0", source: .definitions, date: now,
+                              appPath: "/System/Applications/Chess.app")
+        program.evidence = ["GuardDog saw it reach bad.example.com, which is on a blocklist."]
+        reported.openFindings = [program]
+        all.append(Shot(name: "scan-reported", snapshot: reported, page: .scan, linked: true))
         all.append(Shot(name: "about", snapshot: ready, about: true, size: NSSize(width: 360, height: 460)))
         return all
+    }
+
+    private static var network: NetworkSummary {
+        let now = Date()
+        return NetworkSummary(firstSeen: now - 2 * 86400, destinations: [
+            NetworkSummary.Destination(host: "bad.example.com", lastSeen: now - 600, connections: 12, isBlocklisted: true),
+            NetworkSummary.Destination(host: "updates.example.com", lastSeen: now - 3600),
+        ])
     }
 
     private static var macHealth: HealthReport {

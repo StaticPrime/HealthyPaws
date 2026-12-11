@@ -1,0 +1,124 @@
+import Foundation
+import Security
+import Testing
+@testable import HealthyPawsKit
+import PawsWire
+import PuggleLink
+
+@Suite("HealthyPaws Link")
+struct LinkTests {
+    /// Whether the code at `path` meets the requirement HealthyPaws sets its callers.
+    private func isLetIn(_ path: String) throws -> Bool {
+        var code: SecStaticCode?
+        var requirement: SecRequirement?
+        try #require(SecStaticCodeCreateWithPath(URL(fileURLWithPath: path) as CFURL, [], &code) == errSecSuccess)
+        let text = PuggleLink.requirement(PuggleLink.healthyPawsCallers)
+        try #require(SecRequirementCreateWithString(text as CFString, [], &requirement) == errSecSuccess)
+        return SecStaticCodeCheckValidity(try #require(code), [], try #require(requirement)) == errSecSuccess
+    }
+
+    private func run(_ tool: String, _ arguments: [String]) throws {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: tool)
+        process.arguments = arguments
+        process.standardError = FileHandle.nullDevice
+        try process.run()
+        process.waitUntilExit()
+        #expect(process.terminationStatus == 0)
+    }
+
+    @Test("Code that's another team's, unsigned or signed by no one is turned away")
+    func requirement() throws {
+        #expect(try !isLetIn("/bin/ls"))   // Apple's own
+        let folder = try TemporaryFolder()
+        let copy = folder.path("healthypaws")
+        try FileManager.default.copyItem(atPath: "/bin/ls", toPath: copy)
+        // Signed with nobody's certificate, under a name HealthyPaws knows.
+        try run("/usr/bin/codesign", ["--force", "--sign", "-", "--identifier", PuggleLink.healthyPawsTool, copy])
+        #expect(try !isLetIn(copy))
+        try run("/usr/bin/codesign", ["--remove-signature", copy])
+        #expect(try !isLetIn(copy))
+    }
+
+    @Test("A connection from this unsigned test gets no answer")
+    func connection() async throws {
+        let listener = NSXPCListener.anonymous()
+        let answering = Answering()
+        listener.setConnectionCodeSigningRequirement(PuggleLink.requirement(PuggleLink.healthyPawsCallers))
+        listener.delegate = answering
+        listener.resume()
+        defer { listener.invalidate() }
+        let connection = NSXPCConnection(listenerEndpoint: listener.endpoint)
+        connection.remoteObjectInterface = NSXPCInterface(with: HealthyPawsLink.self)
+        connection.resume()
+        defer { connection.invalidate() }
+        let answered: Bool = await withCheckedContinuation { done in
+            let proxy = connection.remoteObjectProxyWithErrorHandler { @Sendable _ in done.resume(returning: false) }
+            guard let service = proxy as? HealthyPawsLink else { return done.resume(returning: false) }
+            service.status { _ in done.resume(returning: true) }
+        }
+        #expect(!answered)
+    }
+
+    @Test("What's seen of a program is kept as short plain sentences, and counts against it")
+    func evidence() {
+        let long = String(repeating: "a", count: 500)
+        let evidence = [LinkEvidence(kind: .blocklisted, detail: "bad.example"),
+                        LinkEvidence(kind: .other, detail: "it opened\nmany ports"), LinkEvidence(kind: .other, detail: "  "),
+                        LinkEvidence(kind: .other, detail: long)]
+        let sentences = LinkChecks.sentences(evidence, from: .guardDog)
+        #expect(sentences.count == 3)
+        #expect(sentences[0] == "GuardDog saw it reach bad.example, which is on a blocklist.")
+        #expect(sentences[1] == "GuardDog reported: it openedmany ports")
+        #expect(sentences[2].count < 200)
+        #expect(LinkChecks.severity(.suspicious, evidence: evidence) == .threat)
+        #expect(LinkChecks.severity(.suspicious, evidence: [LinkEvidence(kind: .other, detail: "x")]) == .suspicious)
+    }
+
+    @Test("Messages survive the crossing, and a kind of evidence added later is still read")
+    func messages() throws {
+        let report = ReportRequest(path: "/a/b", evidence: [LinkEvidence(kind: .blocklisted, detail: "x")], caller: .pMail)
+        #expect(PuggleLink.decode(ReportRequest.self, from: PuggleLink.encode(report)) == report)
+        let later = Data(#"{"kind":"somethingNew","detail":"x","date":0}"#.utf8)
+        #expect(PuggleLink.decode(LinkEvidence.self, from: later)?.kind == .other)
+        let threats = [LinkChecks.threat(name: "Win.Trojan.Agent-1", source: .definitions, severity: .suspicious)]
+        #expect(threats[0].type == "windows" && !threats[0].isCertain)
+        #expect(LinkChecks.result(of: threats) == .suspicious)
+        #expect(LinkChecks.result(of: []) == .clean)
+        #expect(LinkChecks.threat(name: "x", source: .appleRules, severity: .threat).type == "mac")
+    }
+
+    @Test("Finds what starts a program, and tells programs from other files")
+    func starting() throws {
+        let folder = try TemporaryFolder()
+        let home = folder.url.resolvingSymlinksInPath().path
+        let app = home + "/Some.app"
+        let program = try folder.write("Some.app/Contents/MacOS/Some", "#!/bin/sh\n", mode: 0o755)
+        func agent(_ name: String, _ starts: String) throws {
+            try folder.write("Library/LaunchAgents/\(name).plist", """
+                <?xml version="1.0" encoding="UTF-8"?>
+                <plist version="1.0"><dict><key>ProgramArguments</key><array><string>\(starts)</string></array></dict></plist>
+                """)
+        }
+        try agent("inside", home + "/Some.app/Contents/MacOS/Some")
+        try agent("other", home + "/Some.apple")
+        let found = StartupItems.starting(app, home: home, folders: [])
+        #expect(found.map { ($0 as NSString).lastPathComponent } == ["inside.plist"])
+        #expect(LinkChecks.isProgram(app) && LinkChecks.isProgram(program))
+        #expect(!LinkChecks.isProgram(try folder.write("notes.txt", "x")) && !LinkChecks.isProgram(home))
+    }
+
+    private final class Answering: NSObject, NSXPCListenerDelegate, HealthyPawsLink {
+        func listener(_: NSXPCListener, shouldAcceptNewConnection connection: NSXPCConnection) -> Bool {
+            connection.exportedInterface = NSXPCInterface(with: HealthyPawsLink.self)
+            connection.exportedObject = self
+            connection.resume()
+            return true
+        }
+
+        func status(reply: @escaping @Sendable (Data) -> Void) { reply(Data()) }
+        func scanFile(_: FileHandle, request _: Data, reply: @escaping @Sendable (Data) -> Void) { reply(Data()) }
+        func report(_: Data, reply: @escaping @Sendable (Data) -> Void) { reply(Data()) }
+        func moveToDogHouse(_: Data, reply: @escaping @Sendable (Data) -> Void) { reply(Data()) }
+    }
+}

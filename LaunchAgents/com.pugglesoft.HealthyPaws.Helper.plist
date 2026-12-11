@@ -14,6 +14,8 @@
 	<dict>
 		<key>com.pugglesoft.HealthyPaws.Helper</key>
 		<true/>
+		<key>com.pugglesoft.HealthyPaws.Link</key>
+		<true/>
 	</dict>
 	<key>KeepAlive</key>
 	<dict>

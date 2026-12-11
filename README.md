@@ -44,7 +44,14 @@ HealthyPaws is being built and has no release yet. It needs a Mac with Apple sil
 - **Home** asks for one scan at a time when it's due: a Quick Scan (daily) first, then a System Scan, then a Deep Scan.
   It offers any update too, and the definitions are brought up to date as the window opens.
 
-Still to come: working with GuardDog and PMail.
+- **HealthyPaws Link** lets PuggleSoft's other apps ask it things. No other program can.
+  - PMail can have an attachment checked with every definition type.
+  - GuardDog can report a program it's worried about. HealthyPaws checks it and what starts it, keeps what GuardDog saw
+    with anything it finds, and tells you.
+  - HealthyPaws can ask GuardDog what a flagged program has been doing, and have it cut off from the internet if you
+    say so.
+
+Still to come: GuardDog and PMail don't ask or answer yet. Each gets that in an update of its own.
 
 ## What it can't do
 
@@ -65,6 +72,8 @@ an app. "Look It Up Online" opens a web search for a threat's name in your brows
 HealthyPaws never opens your browsers' history, cookies, saved passwords, form data or sessions. For Mac Health it
 reads your browsers' lists of add-ons, and macOS's records of what apps have been allowed to do.
 
+What PMail and GuardDog ask through HealthyPaws Link, and what HealthyPaws asks GuardDog, stays on your Mac.
+
 ## How it's put together
 
 | Part | What it does |
@@ -73,7 +82,8 @@ reads your browsers' lists of add-ons, and macOS's records of what apps have bee
 | HealthyPaws Helper (`Helper/`) | Starts at login (you can turn that off). It watches for changes, opens files, runs scans and reminders, and keeps the Dog House and History. |
 | Scanner, Engine, Updater (`Scanner/`, `Engine/`, `Updater/`) | Sandboxed services. The Scanner (ClamAV) and the Engine (YARA-X) are handed open files and have no network. The Updater has the network and writes only the definitions. |
 | UpdateInstaller (`UpdateInstaller/`) | Installs a new version of HealthyPaws. |
-| `Packages/HealthyPawsKit/` | What they share. |
+| `healthypaws` (`CommandLine/`) | Asks the Helper what GuardDog and PMail will, to try the Link with. It's in `HealthyPaws.app/Contents/Helpers`. |
+| `Packages/HealthyPawsKit/` | What they share. [PuggleLink.swift](Packages/HealthyPawsKit/Sources/PuggleLink/PuggleLink.swift) is the Link, which GuardDog and PMail keep a copy of. |
 
 ## Building
 
@@ -91,7 +101,10 @@ Running the app registers HealthyPaws Helper as a login item. To take that back:
 
 - `swift test --package-path Packages/HealthyPawsKit`
 - A debug build of the Helper scans test files it makes itself, with the real engines:
-  `"HealthyPaws Helper.app/Contents/MacOS/HealthyPaws Helper" -HPSelfTest <an empty folder>`
+  `"HealthyPaws Helper.app/Contents/MacOS/HealthyPaws Helper" -HPSelfTest <an empty folder>`. Use a folder in your home
+  folder (some checks fail under `/tmp`), and pause an installed HealthyPaws Helper (`kill -STOP`) until you've deleted
+  the folder, or it will move the test files to its own Dog House.
+- With HealthyPaws installed, `HealthyPaws.app/Contents/Helpers/healthypaws help` lists what the Link can be asked.
 - A debug build also flags a harmless script: one under 4 KB that starts with `#!` and holds the line
   `# HEALTHYPAWS-HARMLESS-TEST-MARKER`.
 - To try the reminders, a debug build can pretend days have passed:

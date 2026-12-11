@@ -98,7 +98,8 @@ extension HelperCore {
         progress?.note = "Loading the definitions…"
         let types = settings.types(for: request)
         // Definitions automatic protection is checking with, or loading, aren't taken from under it.
-        while [protector?.holds, loadingForProtection].contains(where: { $0.map { !$0.isSubset(of: types) } == true }),
+        while [protector?.holds, loadingForProtection, linkHolds]
+            .contains(where: { $0.map { !$0.isSubset(of: types) } == true }),
               isCurrent(id) {
             try? await Task.sleep(for: .milliseconds(100))
         }

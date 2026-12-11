@@ -3,6 +3,7 @@ import HealthyPawsKit
 import Observation
 import os
 import PawsWire
+import PuggleLink
 
 /// Everything HealthyPaws knows and does, in HealthyPaws Helper. The window and the menu bar both show what's here, and
 /// ask for changes through `handle`.
@@ -23,6 +24,8 @@ final class HelperCore {
         var scheduled: [String: Date]?
         /// How far through macOS's record of changes automatic protection has got.
         var watched: WatchPoint?
+        /// When each app last asked HealthyPaws to check something.
+        var linkAsked: [String: Date]?
     }
 
     struct WatchPoint: Codable {
@@ -81,6 +84,16 @@ final class HelperCore {
     /// Apps were asked to be checked while a lighter health check ran.
     @ObservationIgnored var wantsAppCheck = false
     @ObservationIgnored var startupCheck: Task<Void, Never>?
+    @ObservationIgnored let guardDog = GuardDogClient()
+    /// Checks other apps asked for, waiting or under way. They go one at a time.
+    @ObservationIgnored var linkChecks = 0
+    @ObservationIgnored var linkTurn: Task<Void, Never>?
+    /// The definition types one of those checks has the engines with.
+    @ObservationIgnored var linkHolds: Set<SignatureType>?
+    @ObservationIgnored var isLoadingForLink = false
+    /// Threats found in files other apps had checked, so they can be moved if that's asked.
+    @ObservationIgnored var linkFound: [UUID: LinkFound] = [:]
+    @ObservationIgnored var linkFoundOrder: [UUID] = []
     /// Which Mac is protected and Quick Scanned. The self-test gives a pretend one.
     @ObservationIgnored var surroundings = Protector.Surroundings.mac
     @ObservationIgnored private var ticks: Timer?
