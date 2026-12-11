@@ -22,7 +22,7 @@ struct SettingsView: View {
                 .tabItem { Label("Dog House", systemImage: "house") }
                 .tag(AppModel.SettingsTab.dogHouse)
             IntegrationsView(model: model)
-                .tabItem { Label("Integrations", systemImage: "app.connected.to.app.below.fill") }
+                .tabItem { Label("Integrations", systemImage: "puzzlepiece.extension") }
                 .tag(AppModel.SettingsTab.integrations)
         }
         .frame(width: 560, height: 520)
