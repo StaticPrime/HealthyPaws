@@ -75,7 +75,7 @@
 			containerPortal = 485000000000000000000001;
 			proxyType = 1;
 			remoteGlobalIDString = 485100000000000000000001;
-			remoteInfo = healthypaws;
+			remoteInfo = HealthyPawsTool;
 		};
 /* End PBXContainerItemProxy section */
 
@@ -569,7 +569,7 @@
 			productReference = 485000000000000000000026;
 			productType = "com.apple.product-type.application";
 		};
-		485100000000000000000001 /* healthypaws */ = {
+		485100000000000000000001 /* HealthyPawsTool */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = 485100000000000000000010;
 			buildPhases = (
@@ -584,12 +584,12 @@
 			fileSystemSynchronizedGroups = (
 				485100000000000000000003,
 			);
-			name = healthypaws;
+			name = HealthyPawsTool;
 			packageProductDependencies = (
 				485100000000000000000007,
 				485100000000000000000009,
 			);
-			productName = healthypaws;
+			productName = HealthyPawsTool;
 			productReference = 485100000000000000000002;
 			productType = "com.apple.product-type.tool";
 		};
@@ -1367,7 +1367,7 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
-		485100000000000000000010 /* Build configuration list for PBXNativeTarget healthypaws */ = {
+		485100000000000000000010 /* Build configuration list for PBXNativeTarget HealthyPawsTool */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
 				48510000000000000000000E,

@@ -6,8 +6,14 @@ import PuggleLink
 /// HealthyPaws Helper's line to GuardDog. A version of GuardDog that can be asked serves `PuggleLink.guardDog`. With any
 /// other, and without GuardDog, every question goes unanswered at once.
 nonisolated struct GuardDogClient: Sendable {
-    func status() async -> GuardDogStatus? {
-        await ask { $0.status(reply: $1) }
+    /// The name GuardDog is found by. The self-test gives one that nothing answers to.
+    var service = PuggleLink.guardDog
+
+    /// Passes on where HealthyPaws stands and returns where GuardDog does; nil from a GuardDog that can't work with
+    /// HealthyPaws, or none.
+    func consent(_ mine: LinkConsent) async -> LinkConsent? {
+        let request = PuggleLink.encode(mine)
+        return await ask { $0.consent(request, reply: $1) }
     }
 
     func networkSummary(_ path: String) async -> NetworkSummary? {
@@ -28,15 +34,23 @@ nonisolated struct GuardDogClient: Sendable {
         return answer.error
     }
 
-    /// One question, on a connection of its own: they're few and far between.
+    /// One question, on a connection of its own: they're few and far between. A hello goes first, and the question only
+    /// once GuardDog has proved it's GuardDog (see `PuggleLink`).
     private func ask<Reply: Decodable & Sendable>(
         _ message: (GuardDogLink, @escaping @Sendable (Data) -> Void) -> Void) async -> Reply? {
-        let connection = NSXPCConnection(machServiceName: PuggleLink.guardDog)
+        let connection = NSXPCConnection(machServiceName: service)
         connection.setCodeSigningRequirement(PuggleLink.requirement(PuggleLink.guardDogServers, team: PawsIdentifiers.team))
         connection.remoteObjectInterface = NSXPCInterface(with: GuardDogLink.self)
         connection.resume()
         defer { connection.invalidate() }
-        let data: Data? = await withCheckedContinuation { continuation in
+        guard await exchange(connection, { $0.status(reply: $1) }) != nil else { return nil }
+        let data = await exchange(connection, message)
+        return data.flatMap { PuggleLink.decode(Reply.self, from: $0) }
+    }
+
+    private func exchange(_ connection: NSXPCConnection,
+                          _ message: (GuardDogLink, @escaping @Sendable (Data) -> Void) -> Void) async -> Data? {
+        await withCheckedContinuation { continuation in
             let first = Once(continuation)
             let proxy = connection.remoteObjectProxyWithErrorHandler { @Sendable _ in first.answer(nil) }
             guard let service = proxy as? GuardDogLink else { return first.answer(nil) }
@@ -44,7 +58,6 @@ nonisolated struct GuardDogClient: Sendable {
             DispatchQueue.global().asyncAfter(deadline: .now() + 10) { first.answer(nil) }
             message(service) { first.answer($0) }
         }
-        return data.flatMap { PuggleLink.decode(Reply.self, from: $0) }
     }
 
     /// Takes the first answer, from GuardDog, from XPC or from the clock, and drops the rest.

@@ -176,7 +176,16 @@ enum HelperSelfTest {
         func scan(_ url: URL) async throws -> LinkVerdict {
             await core.linkScan(try FileHandle(forReadingFrom: url), ScanFileRequest(name: url.lastPathComponent, caller: .pMail))
         }
+        // The person's own GuardDog is left out of it.
+        core.guardDog = GuardDogClient(service: "com.pugglesoft.HealthyPaws.selftest.nobody")
         check(core.linkStatus.isReady, "it says it's ready")
+        let unasked = try await scan(clean)
+        check(unasked.result == .failed && unasked.error?.contains("turned off") == true,
+              "nothing is checked for an app nobody has said yes to")
+        for app in [LinkCaller.pMail, .guardDog] {
+            _ = core.linkConsent(ConsentRequest(consent: LinkConsent(isOn: true, date: Date()), caller: app))
+        }
+        check(core.snapshot.workingWith == [.guardDog, .pMail], "a yes given in the other app counts here")
         let flagged = try await scan(attachment)
         check(flagged.result == .threat && flagged.canMove && flagged.threats.first?.reason.isEmpty == false,
               "an attachment is flagged, with a reason (\(flagged.result.rawValue) \(flagged.error ?? ""))")
@@ -199,7 +208,7 @@ enum HelperSelfTest {
         let verdict = await core.linkReport(report)
         check(verdict.result == .threat && verdict.threats.count == 1,
               "a reported program is checked (\(verdict.result.rawValue) \(verdict.error ?? ""))")
-        check(core.openFindings.first?.evidence == ["GuardDog saw it reach bad.example, which is on a blocklist."]
+        check(core.openFindings.first?.evidence == ["GuardDog saw it try to reach bad.example, which is on a blocklist."]
               && core.openFindings.first?.appPath?.hasSuffix("/Reported.app") == true, "and kept with what was seen of it")
         check(files.fileExists(atPath: program.path), "and left where it is, for the person to decide")
         let nothing = await core.linkReport(ReportRequest(path: area.path + "/nothing", evidence: [], caller: .tool))

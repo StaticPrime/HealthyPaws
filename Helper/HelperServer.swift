@@ -14,6 +14,8 @@ final class HelperServer: NSObject, NSXPCListenerDelegate {
     private var pushing = false
     /// Told when a window comes or goes.
     var onClientsChanged: () -> Void = {}
+    /// Told each time a window connects, which it does as HealthyPaws is opened.
+    var onWindowOpened: () -> Void = {}
 
     var clientCount: Int { connections.count }
 
@@ -40,6 +42,7 @@ final class HelperServer: NSObject, NSXPCListenerDelegate {
         connection.invalidationHandler = { [weak self] in Task { @MainActor in self?.left(id) } }
         Task { @MainActor in
             connections.insert(id)
+            onWindowOpened()
             onClientsChanged()
         }
         connection.resume()

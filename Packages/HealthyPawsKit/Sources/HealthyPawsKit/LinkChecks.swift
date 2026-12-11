@@ -21,7 +21,7 @@ public enum LinkChecks {
             let detail = String(item.detail.filter { !$0.isNewline }.prefix(160)).trimmingCharacters(in: .whitespaces)
             guard !detail.isEmpty else { return nil }
             switch item.kind {
-            case .blocklisted: return "\(caller.name) saw it reach \(detail), which is on a blocklist."
+            case .blocklisted: return "\(caller.name) saw it try to reach \(detail), which is on a blocklist."
             case .other: return "\(caller.name) reported: \(detail)"
             }
         }

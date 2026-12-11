@@ -1,5 +1,6 @@
 import HealthyPawsKit
 import PawsWire
+import PuggleLink
 import SwiftUI
 
 /// What files are checked against, and how fresh it is.
@@ -87,7 +88,9 @@ struct DefinitionsView: View {
             VStack(alignment: .leading, spacing: 10) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("What each scan checks for").font(.headline)
-                    Text("A Quick Scan checks for Mac threats alone, so it stays quick. Your own profiles choose theirs.")
+                    Text("A Quick Scan checks for Mac threats alone, so it stays quick. Your own profiles choose theirs."
+                         + (partners.isEmpty ? "" : " What \(partners.map(\.name).joined(separator: " and ")) "
+                            + (partners.count == 1 ? "sends has a column of its own." : "send has columns of their own.")))
                         .font(.caption).foregroundStyle(Theme.textSecondary)
                 }
                 Grid(alignment: .center, horizontalSpacing: 14, verticalSpacing: 8) {
@@ -95,6 +98,7 @@ struct DefinitionsView: View {
                         Text("Type").gridColumnAlignment(.leading)
                         Text("System Scan")
                         Text("Deep Scan")
+                        ForEach(partners, id: \.self) { Text($0.name) }
                         Text("Definitions").gridColumnAlignment(.trailing)
                     }
                     .font(.caption).foregroundStyle(Theme.textSecondary)
@@ -109,6 +113,10 @@ struct DefinitionsView: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                             uses(type, in: \.systemTypes, "System Scan")
                             uses(type, in: \.deepTypes, "Deep Scan")
+                            ForEach(partners, id: \.self) { partner in
+                                uses(type, in: partner == .pMail ? \.pMailTypes : \.guardDogTypes, partner.name,
+                                     always: PawsSettings.always(for: partner))
+                            }
                             Text(definitions.counts[type.rawValue]?.formatted() ?? "—").monospacedDigit()
                         }
                     }
@@ -117,17 +125,21 @@ struct DefinitionsView: View {
         }
     }
 
-    /// Whether a scan checks for a type. Mac threats are always checked for.
+    /// The apps with a column: those HealthyPaws is working with.
+    private var partners: [LinkCaller] { [.guardDog, .pMail].filter(model.worksWith) }
+
+    /// Whether a scan, or a check for another app, looks for a type. Some can't be unticked: Mac threats everywhere,
+    /// and for PMail the scams that come by email.
     private func uses(_ type: SignatureType, in types: WritableKeyPath<PawsSettings, Set<SignatureType>>,
-                      _ scan: String) -> some View {
+                      _ scan: String, always: Set<SignatureType> = [.mac]) -> some View {
         Toggle("\(scan) checks for \(type.title)", isOn: Binding(
-            get: { type == .mac || model.settings[keyPath: types].contains(type) },
+            get: { always.contains(type) || model.settings[keyPath: types].contains(type) },
             set: { on in
                 if on { model.settings[keyPath: types].insert(type) } else { model.settings[keyPath: types].remove(type) }
             }))
             .toggleStyle(.checkbox)
             .labelsHidden()
-            .disabled(type == .mac)
+            .disabled(always.contains(type))
     }
 
     private func apple(_ definitions: DefinitionsStatus) -> some View {

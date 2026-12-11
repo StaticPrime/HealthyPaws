@@ -4,8 +4,13 @@ import Foundation
 // a file or a program; HealthyPaws asks GuardDog what a program has been doing, and has it cut off from the internet.
 // This needs nothing but Foundation: each app that uses it keeps a copy of this one file.
 //
-// Everything crosses as JSON, so one side can learn something new without the other being updated. Each end takes the
-// other's word only once macOS has checked its code signature.
+// Everything crosses as JSON, so one side can learn something new without the other being updated. It goes over XPC:
+// macOS hands each message from one process straight to the other, so there's nothing on a network or on disk for
+// another program to read. Each end takes the other's word only once macOS has checked its code signature.
+//
+// That check is made on what comes in. So whoever asks says hello first (`status`, which carries nothing), and sends
+// anything else only once a signed answer has come back: otherwise a program that had taken a name while its real owner
+// wasn't registered would be handed the first message.
 //
 // A sandboxed app also needs the com.apple.security.temporary-exception.mach-lookup.global-name entitlement, naming
 // `PuggleLink.healthyPaws`, before it can reach HealthyPaws.
@@ -43,13 +48,52 @@ public nonisolated enum PuggleLink {
     }
 }
 
+// MARK: - Working together
+
+/// Where two of the apps stand on working together. There's one answer for the pair: given in either app, it's passed to
+/// the other, so no one is asked twice and turning it off in one turns it off in both.
+public nonisolated struct LinkConsent: Codable, Sendable, Equatable {
+    /// Nil until someone answers.
+    public var isOn: Bool?
+    /// When it was answered. Of two answers, the later stands.
+    public var date: Date?
+    /// The question is on that app's screen now, so the other needn't ask it too.
+    public var isAsking: Bool
+
+    public init(isOn: Bool? = nil, date: Date? = nil, isAsking: Bool = false) {
+        self.isOn = isOn
+        self.date = date
+        self.isAsking = isAsking
+    }
+
+    /// This app's answer once it has heard `other`'s: whichever was given last.
+    public func merged(with other: LinkConsent) -> LinkConsent {
+        guard let theirs = other.isOn, let when = other.date, when > (date ?? .distantPast) else { return self }
+        return LinkConsent(isOn: theirs, date: when, isAsking: isAsking)
+    }
+}
+
+public nonisolated struct ConsentRequest: Codable, Sendable, Equatable {
+    public var consent: LinkConsent
+    public var caller: LinkCaller
+
+    public init(consent: LinkConsent, caller: LinkCaller) {
+        self.consent = consent
+        self.caller = caller
+    }
+}
+
 // MARK: - Asking HealthyPaws
 
 /// What HealthyPaws Helper answers, at `PuggleLink.healthyPaws`.
 @objc(PuggleHealthyPawsLink) public nonisolated protocol HealthyPawsLink {
     /// Replies with a `HealthyPawsStatus`.
     func status(reply: @escaping @Sendable (Data) -> Void)
-    /// Checks one open file with every definition type. `request` is a `ScanFileRequest`; replies with a `LinkVerdict`.
+    /// Says where the caller stands on working together, and hears where HealthyPaws does. `request` is a
+    /// `ConsentRequest`; replies with a `LinkConsent`. Until the answer is yes, nothing below is done for GuardDog or PMail.
+    func consent(_ request: Data, reply: @escaping @Sendable (Data) -> Void)
+    /// Checks one open file with the definition types chosen for the caller. `request` is a `ScanFileRequest`; replies
+    /// with a `LinkVerdict`.
     func scanFile(_ file: FileHandle, request: Data, reply: @escaping @Sendable (Data) -> Void)
     /// Checks a program and what starts it, and keeps what was seen of it. `request` is a `ReportRequest`; replies with
     /// a `LinkVerdict`.
@@ -108,7 +152,7 @@ public nonisolated struct ScanFileRequest: Codable, Sendable, Equatable {
 /// Something about a program that made the caller worried.
 public nonisolated struct LinkEvidence: Codable, Sendable, Equatable {
     public enum Kind: String, Codable, Sendable {
-        /// It reached a place on a blocklist.
+        /// It tried to reach a place on a blocklist.
         case blocklisted
         case other
 
@@ -228,6 +272,12 @@ public nonisolated final class HealthyPawsClient: @unchecked Sendable {
         try await ask { $0.status(reply: $1) }
     }
 
+    /// Passes on this app's answer, or that it has none, and returns HealthyPaws'.
+    public func consent(_ mine: LinkConsent, caller: LinkCaller) async throws -> LinkConsent {
+        let request = PuggleLink.encode(ConsentRequest(consent: mine, caller: caller))
+        return try await ask { $0.consent(request, reply: $1) }
+    }
+
     /// Has an open file checked. It's read, never changed.
     public func scan(_ file: FileHandle, name: String, caller: LinkCaller) async throws -> LinkVerdict {
         let request = PuggleLink.encode(ScanFileRequest(name: name, caller: caller))
@@ -244,9 +294,19 @@ public nonisolated final class HealthyPawsClient: @unchecked Sendable {
         return try await ask { $0.moveToDogHouse(request, reply: $1) }
     }
 
+    /// Says hello, and once HealthyPaws has proved it's HealthyPaws, sends the message.
     private func ask<Reply: Decodable & Sendable>(
         _ message: (HealthyPawsLink, @escaping @Sendable (Data) -> Void) -> Void) async throws -> Reply {
-        let data: Data = try await withCheckedThrowingContinuation { continuation in
+        _ = try await exchange { $0.status(reply: $1) }
+        let data = try await exchange(message)
+        guard let reply = PuggleLink.decode(Reply.self, from: data) else {
+            throw Unreachable(cause: "The answer wasn’t understood.")
+        }
+        return reply
+    }
+
+    private func exchange(_ message: (HealthyPawsLink, @escaping @Sendable (Data) -> Void) -> Void) async throws -> Data {
+        try await withCheckedThrowingContinuation { continuation in
             // XPC calls exactly one of the two.
             let proxy = connection.remoteObjectProxyWithErrorHandler {
                 continuation.resume(throwing: Unreachable(cause: $0.localizedDescription))
@@ -254,20 +314,19 @@ public nonisolated final class HealthyPawsClient: @unchecked Sendable {
             guard let service = proxy as? HealthyPawsLink else { return continuation.resume(throwing: Unreachable()) }
             message(service) { continuation.resume(returning: $0) }
         }
-        guard let reply = PuggleLink.decode(Reply.self, from: data) else {
-            throw Unreachable(cause: "The answer wasn’t understood.")
-        }
-        return reply
     }
 }
 
 // MARK: - Asking GuardDog
 
-/// What HealthyPaws asks GuardDog, at `PuggleLink.guardDog`. GuardDog answers HealthyPaws Helper only. After `watch`,
-/// GuardDog tells what it sees with `HealthyPawsLink.report`.
+/// What HealthyPaws asks GuardDog, at `PuggleLink.guardDog`. GuardDog answers HealthyPaws Helper only, and only
+/// `status` and `consent` until the two are working together. After `watch`, GuardDog tells what it sees with
+/// `HealthyPawsLink.report`.
 @objc(PuggleGuardDogLink) public nonisolated protocol GuardDogLink {
     /// Replies with a `GuardDogStatus`.
     func status(reply: @escaping @Sendable (Data) -> Void)
+    /// `request` is HealthyPaws' `LinkConsent`; replies with GuardDog's.
+    func consent(_ request: Data, reply: @escaping @Sendable (Data) -> Void)
     /// `request` is a `ProgramRequest`; replies with a `NetworkSummary`.
     func networkSummary(_ request: Data, reply: @escaping @Sendable (Data) -> Void)
     /// `request` is a `WatchRequest`; replies with a `LinkAnswer`.

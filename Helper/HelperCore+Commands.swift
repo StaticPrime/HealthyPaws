@@ -40,6 +40,7 @@ extension HelperCore {
             await withCheckedContinuation { done in updateDefinitions { done.resume() } }
         case .macHealth: return HelperReply(health: healthReport)
         case .integrations: return await HelperReply(integrations: integrations())
+        case let .setIntegration(partner, on): setIntegration(partner, on)
         case let .networkSummary(finding): return await HelperReply(network: networkSummary(finding))
         case let .cutOff(ids): return await HelperReply(error: cutOff(ids))
         case .checkHealth: checkHealth(apps: true)

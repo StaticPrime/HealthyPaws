@@ -54,11 +54,16 @@ final class HelperDelegate: NSObject, NSApplicationDelegate {
         notices = Notices(core: core)
         core.onNotice = { [weak self] in self?.notices.tell($0) }
         server.onClientsChanged = { [weak self] in self?.changed() }
+        // The Helper runs all day, so it looks again each time HealthyPaws is opened: GuardDog or PMail installed since
+        // is asked about without anything being reinstalled.
+        server.onWindowOpened = { [weak self] in self?.core.lookForPartners() }
         link.onClientsChanged = { [weak self] in self?.changed() }
         server.start()
         link.start()
         core.start()
         updates.start()
+        // As the Helper starts for the person too, though not at a login they turned it off for.
+        if core.settings.startAtLogin { core.lookForPartners() }
         if !core.settings.startAtLogin { leaveIfNobodyNeedsIt(after: 5) }
         changed()
     }
@@ -78,7 +83,7 @@ final class HelperDelegate: NSObject, NSApplicationDelegate {
 
     /// The window is open, a scan is on, or another app is asking something.
     private var isNeeded: Bool {
-        server.clientCount > 0 || core.isScanning || link.clientCount > 0 || core.linkChecks > 0
+        server.clientCount > 0 || core.isScanning || link.clientCount > 0 || core.linkChecks > 0 || !core.asking.isEmpty
     }
 
     /// Quits when "Start at login" is off and nothing is going on. launchd opens it again when the window, GuardDog or

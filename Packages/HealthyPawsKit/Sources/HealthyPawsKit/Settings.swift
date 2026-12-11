@@ -1,5 +1,6 @@
 import Foundation
 import PawsWire
+import PuggleLink
 
 /// What people can change. The Helper keeps them; the window reads and changes them through it.
 public struct PawsSettings: Codable, Sendable, Equatable {
@@ -10,6 +11,9 @@ public struct PawsSettings: Codable, Sendable, Equatable {
     /// checks for nothing else.
     public var systemTypes: Set<SignatureType> = []
     public var deepTypes: Set<SignatureType> = Set(SignatureType.deepChoices)
+    /// What checks what GuardDog and PMail send, besides what each always includes.
+    public var guardDogTypes: Set<SignatureType> = Set(SignatureType.deepChoices)
+    public var pMailTypes: Set<SignatureType> = Set(SignatureType.deepChoices)
     public var systemTiming = ScanTiming(every: .week)
     public var deepTiming = ScanTiming(every: .month)
     /// Scans someone set up.
@@ -47,6 +51,8 @@ public struct PawsSettings: Codable, Sendable, Equatable {
         }
         systemTypes = try types(.systemTypes) ?? systemTypes
         deepTypes = try types(.deepTypes) ?? deepTypes
+        guardDogTypes = try types(.guardDogTypes) ?? guardDogTypes
+        pMailTypes = try types(.pMailTypes) ?? pMailTypes
         systemTiming = try values.decodeIfPresent(ScanTiming.self, forKey: .systemTiming) ?? systemTiming
         deepTiming = try values.decodeIfPresent(ScanTiming.self, forKey: .deepTiming) ?? deepTiming
         profiles = try values.decodeIfPresent([ScanProfile].self, forKey: .profiles) ?? profiles
@@ -66,6 +72,21 @@ public struct PawsSettings: Codable, Sendable, Equatable {
     /// The definition types for automatic protection and chosen files: Mac, and Deep Scan's choices for a deep check.
     public func types(deep: Bool) -> [SignatureType] {
         deep ? Self.withMac(deepTypes) : [.mac]
+    }
+
+    /// The types a check for another app always includes: Mac threats, and for PMail the scams that arrive by email.
+    public static func always(for caller: LinkCaller) -> Set<SignatureType> {
+        caller == .pMail ? [.mac, .email] : [.mac]
+    }
+
+    /// The definition types that check what another app sends. The `healthypaws` command tries them all.
+    public func types(for caller: LinkCaller) -> [SignatureType] {
+        let chosen = switch caller {
+        case .guardDog: guardDogTypes
+        case .pMail: pMailTypes
+        case .tool: Set(SignatureType.deepChoices)
+        }
+        return Self.withMac(chosen.union(Self.always(for: caller)))
     }
 
     /// The definition types a scan loads.

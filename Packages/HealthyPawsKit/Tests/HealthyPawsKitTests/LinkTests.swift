@@ -68,7 +68,7 @@ struct LinkTests {
                         LinkEvidence(kind: .other, detail: long)]
         let sentences = LinkChecks.sentences(evidence, from: .guardDog)
         #expect(sentences.count == 3)
-        #expect(sentences[0] == "GuardDog saw it reach bad.example, which is on a blocklist.")
+        #expect(sentences[0] == "GuardDog saw it try to reach bad.example, which is on a blocklist.")
         #expect(sentences[1] == "GuardDog reported: it openedmany ports")
         #expect(sentences[2].count < 200)
         #expect(LinkChecks.severity(.suspicious, evidence: evidence) == .threat)
@@ -117,8 +117,33 @@ struct LinkTests {
         }
 
         func status(reply: @escaping @Sendable (Data) -> Void) { reply(Data()) }
+        func consent(_: Data, reply: @escaping @Sendable (Data) -> Void) { reply(Data()) }
         func scanFile(_: FileHandle, request _: Data, reply: @escaping @Sendable (Data) -> Void) { reply(Data()) }
         func report(_: Data, reply: @escaping @Sendable (Data) -> Void) { reply(Data()) }
         func moveToDogHouse(_: Data, reply: @escaping @Sendable (Data) -> Void) { reply(Data()) }
     }
+
+    @Test("Of two answers the later stands: catches an app turned off in one place staying on in the other")
+    func consent() {
+        let earlier = Date(timeIntervalSince1970: 100), later = Date(timeIntervalSince1970: 200)
+        let unasked = LinkConsent(), yes = LinkConsent(isOn: true, date: earlier), no = LinkConsent(isOn: false, date: later)
+        #expect(unasked.merged(with: yes) == yes)
+        #expect(yes.merged(with: unasked) == yes)
+        #expect(yes.merged(with: no) == no)
+        #expect(no.merged(with: yes) == no)
+        // That the question is up over there says nothing about the answer here.
+        #expect(unasked.merged(with: LinkConsent(isAsking: true)) == unasked)
+    }
+
+    @Test("What another app sends is checked with its types, and PMail's always with the email ones")
+    func partnerTypes() {
+        var settings = PawsSettings()
+        #expect(settings.types(for: .guardDog) == SignatureType.allCases)
+        #expect(settings.types(for: .pMail) == SignatureType.allCases)
+        (settings.guardDogTypes, settings.pMailTypes) = ([.windows], [])
+        #expect(settings.types(for: .guardDog) == [.mac, .windows])
+        #expect(settings.types(for: .pMail) == [.mac, .email])
+        #expect(settings.types(for: .tool) == SignatureType.allCases)
+    }
+
 }

@@ -1,4 +1,5 @@
 import HealthyPawsKit
+import PuggleLink
 import SwiftUI
 
 /// Settings ▸ Integrations: how GuardDog and PMail stand with HealthyPaws.
@@ -12,26 +13,27 @@ struct IntegrationsView: View {
                     if !status.guardDogInstalled {
                         row("Not installed", "circle.dashed",
                             "With GuardDog, HealthyPaws can see what a program has been doing on the network, and have it cut off.")
-                    } else if status.guardDogLinked {
-                        row("Connected", "checkmark.circle.fill",
-                            "HealthyPaws can ask GuardDog what a program has been doing, and have it cut off if you say so.")
+                    } else if status.guardDogLinked || model.worksWith(.guardDog) {
+                        toggle(.guardDog, "GuardDog sends HealthyPaws programs to scan. HealthyPaws can ask GuardDog what "
+                            + "a program has been doing, and have it cut off if you say so.")
                     } else {
-                        row("Installed", "circle", "HealthyPaws can’t ask this version of GuardDog anything yet.")
+                        row("Installed", "circle", "This version of GuardDog can’t work with HealthyPaws yet.")
                     }
                     if let asked = status.guardDogAsked { last(asked) }
                 }
                 Section("PMail") {
                     if !status.pMailInstalled {
-                        row("Not installed", "circle.dashed", "PMail can have HealthyPaws check attachments.")
+                        row("Not installed", "circle.dashed", "PMail can have HealthyPaws scan attachments.")
+                    } else if status.pMailLinked == true || model.worksWith(.pMail) {
+                        toggle(.pMail, "PMail has HealthyPaws scan attachments before you open them.")
                     } else {
-                        row("Installed", status.pMailAsked == nil ? "circle" : "checkmark.circle.fill",
-                            status.pMailAsked == nil ? "It hasn’t asked HealthyPaws to check anything yet."
-                                : "It has HealthyPaws check attachments.")
+                        row("Installed", "circle", "This version of PMail can’t work with HealthyPaws yet.")
                     }
                     if let asked = status.pMailAsked { last(asked) }
                 }
                 Section {
-                    Text("Only PuggleSoft’s own apps can ask HealthyPaws anything, and what they ask never leaves your Mac.")
+                    Text("Turning one off here turns it off in that app too. What they send is checked with the types "
+                        + "ticked for them on the Definitions page, and none of it leaves your Mac.")
                         .font(.caption).foregroundStyle(Theme.textSecondary)
                 }
             } else {
@@ -40,6 +42,14 @@ struct IntegrationsView: View {
         }
         .formStyle(.grouped)
         .task { await model.loadIntegrations() }
+    }
+
+    /// One answer for the two apps: giving it here gives it there.
+    private func toggle(_ partner: LinkCaller, _ detail: String) -> some View {
+        Toggle(isOn: Binding(get: { model.worksWith(partner) }, set: { model.setIntegration(partner, $0) })) {
+            Text("Work with \(partner.name)")
+            Text(detail)
+        }
     }
 
     private func row(_ title: String, _ symbol: String, _ detail: String) -> some View {

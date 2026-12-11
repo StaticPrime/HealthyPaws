@@ -7,6 +7,7 @@ import PuggleLink
 extension HelperCore {
     /// A threat found in a file another app had checked, kept so it can be moved if that's asked.
     nonisolated struct LinkFound: Sendable {
+        var caller: LinkCaller
         var path: String
         var hash: String
         var name: String
@@ -24,17 +25,93 @@ extension HelperCore {
                           definitionsCheckedAt: saved.definitions.lastSucceeded, fullDiskAccess: hasFullDiskAccess)
     }
 
+    // MARK: Working together
+
+    /// Where HealthyPaws stands with GuardDog or PMail.
+    func consent(with partner: LinkCaller) -> LinkConsent {
+        var consent = saved.links?[partner.rawValue] ?? LinkConsent()
+        consent.isAsking = asking.contains(partner)
+        return consent
+    }
+
+    private func keep(_ consent: LinkConsent, with partner: LinkCaller) {
+        var kept = consent
+        kept.isAsking = false
+        saved.links = (saved.links ?? [:]).merging([partner.rawValue: kept]) { _, new in new }
+        save()
+        // An answer given anywhere settles the question here.
+        if kept.isOn != nil, asking.remove(partner) != nil { onNotice(.linkAnswered(partner)) }
+        changed()
+    }
+
+    /// Another app says where it stands, and hears where HealthyPaws does.
+    func linkConsent(_ request: ConsentRequest) -> LinkConsent {
+        guard request.caller != .tool else { return LinkConsent() }
+        if request.caller == .pMail { saved.pMailLinks = true }
+        keep(consent(with: request.caller).merged(with: request.consent), with: request.caller)
+        return consent(with: request.caller)
+    }
+
+    /// The person's own answer, which the other app is told.
+    func setIntegration(_ partner: LinkCaller, _ on: Bool) {
+        keep(LinkConsent(isOn: on, date: Date()), with: partner)
+        // PMail hears it the next time it's in touch.
+        if partner == .guardDog { Task { await syncWithGuardDog(mayAsk: false) } }
+    }
+
+    /// As HealthyPaws starts, which it does after every update, and each time it's opened: finds the apps it can work
+    /// with, takes an answer given there, and asks about any nobody has answered for.
+    func lookForPartners() {
+        Task { await syncWithGuardDog(mayAsk: true) }
+        if pMailCanLink { ask(.pMail) }
+    }
+
+    /// Tells GuardDog where HealthyPaws stands, and takes its answer if that's the later one. Returns whether this
+    /// GuardDog can work with HealthyPaws.
+    @discardableResult
+    private func syncWithGuardDog(mayAsk: Bool) async -> Bool {
+        guard installed(PuggleLink.guardDogApp), let theirs = await guardDog.consent(consent(with: .guardDog)) else {
+            return false
+        }
+        keep(consent(with: .guardDog).merged(with: theirs), with: .guardDog)
+        if mayAsk, !theirs.isAsking { ask(.guardDog) }
+        return true
+    }
+
+    private func ask(_ partner: LinkCaller) {
+        guard consent(with: partner).isOn == nil, asking.insert(partner).inserted else { return }
+        onNotice(.askToLink(partner))
+    }
+
+    /// A PMail that says in its Info.plist that it can, or one that has been in touch.
+    private var pMailCanLink: Bool {
+        guard let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: PuggleLink.pMailApp) else { return false }
+        return saved.pMailLinks == true || Bundle(url: app)?.object(forInfoDictionaryKey: "PuggleLink") != nil
+    }
+
+    private func installed(_ identifier: String) -> Bool {
+        NSWorkspace.shared.urlForApplication(withBundleIdentifier: identifier) != nil
+    }
+
+    /// Why HealthyPaws won't do something for an app; nil when it will. The `healthypaws` command only tries things out.
+    private func refusal(for caller: LinkCaller) -> String? {
+        caller == .tool || consent(with: caller).isOn == true ? nil
+            : "Working with \(caller.name) is turned off in HealthyPaws."
+    }
+
     // MARK: Checking for another app
 
-    /// Checks one open file with every definition type.
+    /// Checks one open file with the definition types chosen for whoever sent it.
     func linkScan(_ file: FileHandle, _ request: ScanFileRequest) async -> LinkVerdict {
+        if let why = refusal(for: request.caller) { return failed(why) }
         heard(from: request.caller)
         let name = String((request.name as NSString).lastPathComponent.prefix(255))
-        return await inTurn { await self.check(file, name: name) }
+        return await inTurn { await self.check(file, name: name, for: request.caller) }
     }
 
     /// Checks a program and what starts it, and keeps what was seen of it with anything found.
     func linkReport(_ request: ReportRequest) async -> LinkVerdict {
+        if let why = refusal(for: request.caller) { return failed(why) }
         heard(from: request.caller)
         return await inTurn { await self.check(request) }
     }
@@ -44,6 +121,7 @@ extension HelperCore {
         guard let found = linkFound[id] else {
             return LinkAnswer(error: "HealthyPaws no longer has that check. Have the file checked again.")
         }
+        if let why = refusal(for: found.caller) { return LinkAnswer(error: why) }
         let (store, dogHouse, scanID) = (store, dogHouse, Self.reportID)
         let problem = await Task.detached(priority: .userInitiated) { () -> String? in
             guard FileHash.of(path: found.path) == found.hash else { return "The file has changed or gone since it was checked." }
@@ -89,8 +167,8 @@ extension HelperCore {
 
     private func failed(_ why: String) -> LinkVerdict { LinkVerdict(result: .failed, error: why) }
 
-    /// Loads every definition type for one check, and keeps anything else from loading fewer until it's done.
-    private func withEveryType(_ check: (Loaded) async -> LinkVerdict) async -> LinkVerdict {
+    /// Loads these definition types for one check, and keeps anything else from loading fewer until it's done.
+    private func withTypes(_ chosen: [SignatureType], _ check: (Loaded) async -> LinkVerdict) async -> LinkVerdict {
         if !saved.definitions.isReady {
             await withCheckedContinuation { done in updateDefinitions { done.resume() } }
         }
@@ -99,22 +177,25 @@ extension HelperCore {
         // A load already under way finishes first.
         while preparing != nil || loadingForProtection != nil { try? await Task.sleep(for: .milliseconds(200)) }
         closing?.cancel()
-        linkHolds = Set(SignatureType.allCases)
+        // Never fewer than a scan or automatic protection is checking with.
+        var types = Set(chosen)
+        if run != nil || protector?.holds != nil, let engines { types.formUnion(engines.types) }
+        linkHolds = types
         defer { linkHolds = nil }
         isLoadingForLink = true
-        let (loaded, problem) = await loadEngines(SignatureType.allCases)
+        let (loaded, problem) = await loadEngines(SignatureType.allCases.filter(types.contains))
         isLoadingForLink = false
         guard let loaded else { return failed(problem ?? "The virus definitions couldn’t be loaded.") }
         return await check(loaded)
     }
 
-    private func check(_ file: FileHandle, name: String) async -> LinkVerdict {
+    private func check(_ file: FileHandle, name: String, for caller: LinkCaller) async -> LinkVerdict {
         var info = stat()
         guard fstat(file.fileDescriptor, &info) == 0, info.st_mode & S_IFMT == S_IFREG else {
             return failed("That isn’t a file HealthyPaws can check.")
         }
         guard info.st_size <= LinkChecks.largestFile else { return failed("The file is too large to check.") }
-        return await withEveryType { _ in
+        return await withTypes(settings.types(for: caller)) { _ in
             let engines = Engines(scanner: scanner, engine: engine)
             let definitions: ScanReply = await withCheckedContinuation { done in
                 engines.checkDefinitions(file, name: name) { done.resume(returning: $0) }
@@ -135,7 +216,7 @@ extension HelperCore {
             verdict.result = LinkChecks.result(of: verdict.threats)
             // It can be moved only if it's on disk where it says it is.
             if let hash, let path = Self.path(of: file), FileHash.of(path: path) == hash {
-                remember(LinkFound(path: path, hash: hash, name: found.name, source: found.source,
+                remember(LinkFound(caller: caller, path: path, hash: hash, name: found.name, source: found.source,
                                    severity: found.severity), as: verdict.id)
                 verdict.canMove = true
             }
@@ -164,7 +245,7 @@ extension HelperCore {
         let target = ScanRun.appBundle(holding: path) ?? path
         let roots = [target] + StartupItems.starting(target, home: surroundings.home)
         let evidence = LinkChecks.sentences(request.evidence, from: request.caller)
-        return await withEveryType { engines in
+        return await withTypes(settings.types(for: request.caller)) { engines in
             var setup = ScanRun.Setup(request: ScanRequest(kind: .files, paths: roots),
                                       plan: ScanPlan(steps: [ScanPlan.Step(step: .files, roots: roots)]),
                                       types: engines.types, excluded: excludedFromScans, keys: engines.keys,
@@ -214,18 +295,19 @@ extension HelperCore {
     func askGuardDogToWatch(_ findings: [Finding]) {
         let programs = Set(findings.filter { !AutomaticMoves.isCertain($0) }.map { $0.appPath ?? $0.path }
             .filter(LinkChecks.isProgram))
-        guard !programs.isEmpty else { return }
+        guard !programs.isEmpty, consent(with: .guardDog).isOn == true else { return }
         let guardDog = guardDog
         Task { for path in programs { await guardDog.watch(path, until: Date() + 24 * 60 * 60) } }
     }
 
     func networkSummary(_ id: UUID) async -> NetworkSummary? {
-        guard let finding = try? store.findings(ids: [id]).first else { return nil }
+        guard consent(with: .guardDog).isOn == true, let finding = try? store.findings(ids: [id]).first else { return nil }
         return await guardDog.networkSummary(finding.appPath ?? finding.path)
     }
 
     /// Has GuardDog deny these findings' programs every connection. Asked for by the person, and only then.
     func cutOff(_ ids: [UUID]) async -> String? {
+        if let why = refusal(for: .guardDog) { return why }
         guard let findings = try? store.findings(ids: ids) else { return "The records couldn’t be read." }
         var problems: [String] = []
         var done: Set<String> = []
@@ -240,14 +322,12 @@ extension HelperCore {
     }
 
     func integrations() async -> IntegrationsStatus {
-        func installed(_ identifier: String) -> Bool {
-            NSWorkspace.shared.urlForApplication(withBundleIdentifier: identifier) != nil
-        }
         var status = IntegrationsStatus(guardDogInstalled: installed(PuggleLink.guardDogApp),
                                         pMailInstalled: installed(PuggleLink.pMailApp),
                                         guardDogAsked: saved.linkAsked?[LinkCaller.guardDog.rawValue],
                                         pMailAsked: saved.linkAsked?[LinkCaller.pMail.rawValue])
-        if status.guardDogInstalled { status.guardDogLinked = await guardDog.status() != nil }
+        status.guardDogLinked = await syncWithGuardDog(mayAsk: false)
+        status.pMailLinked = pMailCanLink
         return status
     }
 }

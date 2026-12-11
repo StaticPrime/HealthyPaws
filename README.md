@@ -44,14 +44,21 @@ HealthyPaws is being built and has no release yet. It needs a Mac with Apple sil
 - **Home** asks for one scan at a time when it's due: a Quick Scan (daily) first, then a System Scan, then a Deep Scan.
   It offers any update too, and the definitions are brought up to date as the window opens.
 
-- **HealthyPaws Link** lets PuggleSoft's other apps ask it things. No other program can.
-  - PMail can have an attachment checked with every definition type.
-  - GuardDog can report a program it's worried about. HealthyPaws checks it and what starts it, keeps what GuardDog saw
-    with anything it finds, and tells you.
+- **Works with GuardDog and PMail**, PuggleSoft's other apps, once you say yes. HealthyPaws looks for them each time it
+  starts, so one installed later is found without reinstalling anything, and asks until you answer. Say no and it
+  doesn't ask again; you can turn it on later in Settings ▸ Integrations. One answer covers both apps' sides, and turning it off in one turns it off in the other.
+  - PMail can have an attachment checked.
+  - GuardDog can send a program to be checked. HealthyPaws checks it and what starts it, keeps what GuardDog saw with
+    anything it finds, and tells you.
   - HealthyPaws can ask GuardDog what a flagged program has been doing, and have it cut off from the internet if you
     say so.
+  - You choose what's looked for in what each sends, in columns of their own on the Definitions page. Mac threats are
+    always checked, and so is email and phishing for PMail.
 
-Still to come: GuardDog and PMail don't ask or answer yet. Each gets that in an update of its own.
+  They talk over **HealthyPaws Link**, which no other program can use.
+
+Still to come: PMail doesn't ask or answer yet; that comes in an update of its own. GuardDog needs to be newer than
+version 1.0.8.
 
 ## What it can't do
 

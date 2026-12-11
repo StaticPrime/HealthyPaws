@@ -26,6 +26,10 @@ final class HelperCore {
         var watched: WatchPoint?
         /// When each app last asked HealthyPaws to check something.
         var linkAsked: [String: Date]?
+        /// What the person said about working with each app, and when.
+        var links: [String: LinkConsent]?
+        /// PMail has been in touch about working together, so it can be asked about.
+        var pMailLinks: Bool?
     }
 
     struct WatchPoint: Codable {
@@ -84,7 +88,9 @@ final class HelperCore {
     /// Apps were asked to be checked while a lighter health check ran.
     @ObservationIgnored var wantsAppCheck = false
     @ObservationIgnored var startupCheck: Task<Void, Never>?
-    @ObservationIgnored let guardDog = GuardDogClient()
+    @ObservationIgnored var guardDog = GuardDogClient()
+    /// The apps whose question, whether to work together, is on screen.
+    @ObservationIgnored var asking: Set<LinkCaller> = []
     /// Checks other apps asked for, waiting or under way. They go one at a time.
     @ObservationIgnored var linkChecks = 0
     @ObservationIgnored var linkTurn: Task<Void, Never>?
@@ -180,6 +186,7 @@ final class HelperCore {
         snapshot.protection = protection
         snapshot.urgency = urgency
         snapshot.macHealth = healthSummary
+        snapshot.workingWith = [LinkCaller.guardDog, .pMail].filter { consent(with: $0).isOn == true }
         return snapshot
     }
 

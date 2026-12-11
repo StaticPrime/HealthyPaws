@@ -23,9 +23,11 @@ enum Snapshots {
                 for shot in shots {
                     let model = AppModel()
                     // A linked shot is a Mac whose GuardDog can be asked.
-                    model.show(sample: shot.snapshot, dogHouse: dogHouse, history: history, macHealth: macHealth,
+                    var sample = shot.snapshot
+                    if shot.linked { sample.workingWith = [.guardDog, .pMail] }
+                    model.show(sample: sample, dogHouse: dogHouse, history: history, macHealth: macHealth,
                                integrations: IntegrationsStatus(guardDogInstalled: true, guardDogLinked: shot.linked,
-                                                                pMailInstalled: true,
+                                                                pMailInstalled: true, pMailLinked: shot.linked,
                                                                 guardDogAsked: shot.linked ? Date() - 7200 : nil),
                                network: shot.linked ? network : nil)
                     model.healthPart = shot.part
@@ -185,8 +187,9 @@ enum Snapshots {
         var program = Finding(scanID: scan, path: "/System/Applications/Chess.app/Contents/MacOS/Chess",
                               name: "Osx.Trojan.Amos-10012345-0", source: .definitions, date: now,
                               appPath: "/System/Applications/Chess.app")
-        program.evidence = ["GuardDog saw it reach bad.example.com, which is on a blocklist."]
+        program.evidence = ["GuardDog saw it try to reach bad.example.com, which is on a blocklist."]
         reported.openFindings = [program]
+        all.append(Shot(name: "definitions-linked", snapshot: ready, page: .definitions, linked: true))
         all.append(Shot(name: "scan-reported", snapshot: reported, page: .scan, linked: true))
         all.append(Shot(name: "about", snapshot: ready, about: true, size: NSSize(width: 360, height: 460)))
         return all

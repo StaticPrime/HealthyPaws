@@ -34,13 +34,15 @@ extension HelperCore {
 
     /// What automatic protection checks files with. What a scan or another check is using is left as it is.
     func enginesForProtection() async -> Loaded? {
-        // A scan being got ready has the engines first, and only one load is made for protection at a time.
-        while preparing != nil || loadingForProtection != nil || isLoadingForLink {
+        let types = settings.types(deep: settings.protectionIsDeep)
+        // A scan being got ready has the engines first, and only one load is made for protection at a time. A check for
+        // another app that loaded fewer types than protection needs is left to finish.
+        while preparing != nil || loadingForProtection != nil || isLoadingForLink
+                || linkHolds.map({ !$0.isSuperset(of: types) }) == true {
             try? await Task.sleep(for: .milliseconds(200))
         }
         closing?.cancel()
         if run != nil || protector?.holds != nil || linkHolds != nil, let engines { return engines }
-        let types = settings.types(deep: settings.protectionIsDeep)
         // Said while it loads, so a scan doesn't slip in a load of its own and leave these checked with fewer types.
         loadingForProtection = Set(types)
         defer { loadingForProtection = nil }

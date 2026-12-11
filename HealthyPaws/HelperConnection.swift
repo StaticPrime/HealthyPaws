@@ -3,10 +3,12 @@ import HealthyPawsKit
 import PawsWire
 
 /// The window's line to HealthyPaws Helper. The Helper is checked by its code signature before anything it says is
-/// taken.
+/// taken, and before it's told anything: the first message on a connection only asks how things stand.
 @MainActor
 final class HelperConnection {
     private var connection: NSXPCConnection?
+    /// Whether the Helper has answered on this connection, which checks its signature.
+    private var isChecked = false
     var onSnapshot: (HelperSnapshot) -> Void = { _ in }
     /// Told when the Helper goes away.
     var onLost: () -> Void = {}
@@ -14,6 +16,13 @@ final class HelperConnection {
     /// Sends a request, and gives back the Helper's answer; nil if it couldn't be reached.
     func send(_ command: HelperCommand) async -> HelperReply? {
         let connection = open()
+        if !isChecked, command != .watch {
+            guard await exchange(.watch, on: connection) != nil else { return nil }
+        }
+        return await exchange(command, on: connection)
+    }
+
+    private func exchange(_ command: HelperCommand, on connection: NSXPCConnection) async -> HelperReply? {
         let data = Wire.encode(command)
         let answer: Data? = await withCheckedContinuation { continuation in
             // XPC calls one of the two, once.
@@ -21,6 +30,7 @@ final class HelperConnection {
             guard let helper = proxy as? HelperService else { return continuation.resume(returning: nil) }
             helper.perform(data) { continuation.resume(returning: $0) }
         }
+        if answer != nil, connection === self.connection { isChecked = true }
         return answer.flatMap { Wire.decode(HelperReply.self, from: $0) }
     }
 
@@ -44,6 +54,7 @@ final class HelperConnection {
     private func lost() {
         guard let old = connection else { return }
         connection = nil
+        isChecked = false
         old.invalidationHandler = nil
         old.invalidate()
         onLost()

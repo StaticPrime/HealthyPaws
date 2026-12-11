@@ -52,6 +52,13 @@ final class LinkServer: NSObject, NSXPCListenerDelegate {
             Task { @MainActor [core] in reply(PuggleLink.encode(core.linkStatus)) }
         }
 
+        func consent(_ request: Data, reply: @escaping @Sendable (Data) -> Void) {
+            guard let request = PuggleLink.decode(ConsentRequest.self, from: request) else {
+                return reply(PuggleLink.encode(LinkConsent()))
+            }
+            Task { @MainActor [core] in reply(PuggleLink.encode(core.linkConsent(request))) }
+        }
+
         func scanFile(_ file: FileHandle, request: Data, reply: @escaping @Sendable (Data) -> Void) {
             guard let request = PuggleLink.decode(ScanFileRequest.self, from: request) else { return refuse(reply) }
             let passed = Passed(file)

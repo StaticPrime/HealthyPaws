@@ -1,6 +1,7 @@
 import AppKit
 import HealthyPawsKit
 import PawsWire
+import PuggleLink
 import UserNotifications
 
 /// Something to tell the person, besides what the window and the paw show.
@@ -16,6 +17,10 @@ nonisolated enum Notice: Sendable {
     case reminder(Reminder)
     /// New ways for something to run by itself.
     case appeared([StartupEntry])
+    /// GuardDog or PMail is on this Mac, and nobody has said whether the two should work together.
+    case askToLink(LinkCaller)
+    /// It was answered, there or here.
+    case linkAnswered(LinkCaller)
 }
 
 /// HealthyPaws' notifications and pop-ups, and what their buttons do.
@@ -24,6 +29,8 @@ final class Notices: NSObject, UNUserNotificationCenterDelegate {
     private nonisolated static let restore = "restore", scan = "scan", scanDisk = "scanDisk"
     private let core: HelperCore
     private let popUp = FloatingAlert()
+    /// One window for each app that's asked about.
+    private var questions: [LinkCaller: FloatingAlert] = [:]
     private let center = UNUserNotificationCenter.current()
 
     init(core: HelperCore) {
@@ -38,6 +45,19 @@ final class Notices: NSObject, UNUserNotificationCenterDelegate {
                                           category("disk", Self.scanDisk, "Scan Whole Disk")])
         center.delegate = self
         center.requestAuthorization(options: [.alert, .sound]) { _, _ in }
+    }
+
+    private func ask(about partner: LinkCaller) {
+        let alert = questions[partner] ?? FloatingAlert()
+        questions[partner] = alert
+        let what = partner == .guardDog
+            ? "GuardDog can send HealthyPaws programs to scan, and HealthyPaws can ask GuardDog what a program has been "
+                + "connecting to, or have it cut off once you confirm."
+            : "PMail can have HealthyPaws scan attachments before you open them."
+        alert.show("\(partner.name) is on this Mac. Should HealthyPaws work with it?",
+                   what + " Nothing leaves your Mac. You can change this later in Settings ▸ Integrations.",
+                   buttons: [("Turn On", { [weak self] in self?.core.setIntegration(partner, true) }),
+                             ("No Thanks", { [weak self] in self?.core.setIntegration(partner, false) })])
     }
 
     func tell(_ notice: Notice) {
@@ -68,6 +88,10 @@ final class Notices: NSObject, UNUserNotificationCenterDelegate {
                  info: ["path": path])
         case let .reminder(reminder):
             remind(reminder)
+        case let .askToLink(partner):
+            ask(about: partner)
+        case let .linkAnswered(partner):
+            questions[partner]?.close()
         case let .appeared(entries):
             guard let first = entries.first else { return }
             let browser = [.browserExtension, .nativeHelper, .browserPolicy].contains(first.kind)

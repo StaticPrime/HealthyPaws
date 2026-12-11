@@ -249,6 +249,14 @@ final class AppModel {
     }
 
     /// How GuardDog and PMail stand: asked when it's wanted, as the answer takes asking GuardDog.
+    /// Whether the person said yes to GuardDog or PMail.
+    func worksWith(_ partner: LinkCaller) -> Bool { snapshot?.workingWith?.contains(partner) == true }
+
+    /// Turns working with one of them on or off, in both.
+    func setIntegration(_ partner: LinkCaller, _ on: Bool) {
+        perform(.setIntegration(partner: partner, on: on))
+    }
+
     func loadIntegrations() async {
         guard !isSample, let status = await connection.send(.integrations)?.integrations else { return }
         integrations = status

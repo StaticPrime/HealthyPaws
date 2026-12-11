@@ -103,7 +103,7 @@ struct FindingsList: View {
 
     /// Offered when GuardDog can be asked, and something chosen is a program it could cut off.
     private var canCutOff: Bool {
-        model.integrations?.guardDogLinked == true
+        model.worksWith(.guardDog) && model.integrations?.guardDogLinked == true
             && findings.contains { !model.leftOut.contains($0.id) && LinkChecks.isProgram($0.appPath ?? $0.path) }
     }
 
@@ -224,8 +224,8 @@ private struct FindingRow: View {
         }
         .padding(.vertical, 6)
         .contextMenu { actions }
-        .task(id: model.integrations?.guardDogLinked) {
-            guard model.integrations?.guardDogLinked == true, LinkChecks.isProgram(finding.appPath ?? finding.path)
+        .task(id: model.worksWith(.guardDog) && model.integrations?.guardDogLinked == true) {
+            guard model.worksWith(.guardDog), model.integrations?.guardDogLinked == true, LinkChecks.isProgram(finding.appPath ?? finding.path)
             else { return }
             network = await model.networkSummary(finding)
         }
