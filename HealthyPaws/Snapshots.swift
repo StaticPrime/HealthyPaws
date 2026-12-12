@@ -51,7 +51,8 @@ enum Snapshots {
                     } else {
                         AnyView(RootView(model: model))
                     }
-                    await draw(view, size: shot.size, to: folder.appendingPathComponent("\(shot.name)\(suffix).png"))
+                    let plain = shot.about || shot.editing != nil || shot.sheet || shot.tab != nil
+                    await draw(view, size: shot.size, plain: plain, to: folder.appendingPathComponent("\(shot.name)\(suffix).png"))
                 }
             }
             NSApp.terminate(nil)
@@ -72,10 +73,15 @@ enum Snapshots {
         var size = NSSize(width: 980, height: 780)
     }
 
-    private static func draw(_ view: AnyView, size: NSSize, to file: URL) async {
-        let window = NSWindow(contentRect: NSRect(origin: .zero, size: size),
-                              styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
+    private static func draw(_ view: AnyView, size: NSSize, plain: Bool, to file: URL) async {
+        var style: NSWindow.StyleMask = [.titled, .closable, .miniaturizable, .resizable]
+        if !plain { style.insert(.fullSizeContentView) }
+        let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: style, backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
+        if !plain {
+            window.titlebarAppearsTransparent = true
+            window.titleVisibility = .hidden
+        }
         window.contentViewController = NSHostingController(rootView: view)
         window.setContentSize(size)
         window.center()
