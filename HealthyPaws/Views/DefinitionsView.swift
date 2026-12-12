@@ -13,7 +13,7 @@ struct DefinitionsView: View {
                 PageTitle("Definitions")
                 if let snapshot = model.snapshot {
                     UpToDateReader(model: model) { status(snapshot.definitions, upToDate: $0) }
-                    types(snapshot.definitions)
+                    types
                     community(snapshot.definitions)
                 } else {
                     VStack(spacing: 14) {
@@ -55,14 +55,12 @@ struct DefinitionsView: View {
                         .font(.system(size: 24, weight: .bold, design: .rounded))
                         .fixedSize(horizontal: false, vertical: true)
                     if let versions = definitions.versions {
-                        Text(version(versions)).font(.callout).foregroundStyle(Theme.onBackdropSecondary)
+                        Text(version(versions, updated: definitions.lastUpdated ?? versions.built))
+                            .font(.callout).foregroundStyle(Theme.onBackdropSecondary)
                     }
                     if let error = definitions.error {
                         Text(error).foregroundStyle(Theme.onBackdropCaution).fixedSize(horizontal: false, vertical: true)
                     }
-                    Text("They’re kept up to date by themselves, at least once a day. HealthyPaws never restarts your Mac.")
-                        .font(.callout).foregroundStyle(Theme.onBackdropSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
                     if let look = model.appLook {
                         Text(app(look)).font(.callout).fixedSize(horizontal: false, vertical: true)
                     }
@@ -95,14 +93,15 @@ struct DefinitionsView: View {
         return "Checked \(Words.ago(definitions.lastChecked).lowercased())"
     }
 
-    private func version(_ versions: DefinitionVersions) -> String {
+    /// The version, and when it came.
+    private func version(_ versions: DefinitionVersions, updated: Date?) -> String {
         var text = "Version \(versions.daily).\(versions.main).\(versions.bytecode)"
-        if let built = versions.built { text += ", built \(built.formatted(.dateTime.day().month().year()))" }
+        if let updated { text += " · Updated \(Words.ago(updated).lowercased())" }
         return text
     }
 
-    /// Each type of threat, how many definitions it has, and which scans check for it.
-    private func types(_ definitions: DefinitionsStatus) -> some View {
+    /// Each type of threat, and which scans check for it.
+    private var types: some View {
         Card {
             VStack(alignment: .leading, spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
@@ -119,7 +118,6 @@ struct DefinitionsView: View {
                         Text("Deep Scan")
                         if model.worksWith(.guardDog) { Text(LinkCaller.guardDog.name) }
                         if model.worksWith(.pMail) { Text(LinkCaller.pMail.name) }
-                        Text("Definitions").gridColumnAlignment(.trailing)
                     }
                     .font(.caption).foregroundStyle(Theme.onBackdropSecondary)
                     ForEach(Array(SignatureType.allCases.enumerated()), id: \.element) { index, type in
@@ -142,7 +140,6 @@ struct DefinitionsView: View {
                             if model.worksWith(.pMail) {
                                 uses(type, in: \.pMailTypes, LinkCaller.pMail.name)
                             }
-                            Text(definitions.count(of: type)?.formatted() ?? "—").monospacedDigit()
                         }
                     }
                 }
@@ -171,8 +168,8 @@ struct DefinitionsView: View {
                     Text("Community rules").font(.headline)
                     Text("An extra: security researchers’ rules for more malware, spyware and adware. They’re newer and "
                          + "less tried than Apple’s and Cisco’s, so they can flag files that are fine. What they find is "
-                         + "reported for you to decide, never moved by itself. While this is on, they’re counted with each "
-                         + "type above. While it’s off, none are downloaded or checked.")
+                         + "reported for you to decide, never moved by itself. While it’s off, none are downloaded or "
+                         + "checked.")
                         .font(.callout).foregroundStyle(Theme.onBackdropSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -181,12 +178,9 @@ struct DefinitionsView: View {
                     Toggle("Use community rules", isOn: isOn)
                         .toggleStyle(.switch)
                         .labelsHidden()
-                    if isOn.wrappedValue {
-                        Text(definitions.communityRules?.formatted() ?? "—").monospacedDigit()
-                        if let updated = definitions.communityUpdated {
-                            Text("Fetched \(Words.ago(updated).lowercased())")
-                                .font(.caption).foregroundStyle(Theme.onBackdropSecondary)
-                        }
+                    if isOn.wrappedValue, let updated = definitions.communityUpdated {
+                        Text("Fetched \(Words.ago(updated).lowercased())")
+                            .font(.caption).foregroundStyle(Theme.onBackdropSecondary)
                     }
                 }
             }

@@ -273,16 +273,10 @@ struct HomeView: View {
         .buttonStyle(.plain)
     }
 
+    /// What was last checked, and when; nothing when nothing has been.
     private func detail(_ protection: ProtectionStatus) -> String {
-        guard protection.isOn else { return "New files are only checked when you scan." }
-        var parts = ["Watching \(Words.count(protection.places.count, "place"))"]
-        if !protection.browsers.isEmpty {
-            parts[0] += " and \(protection.browsers.map(\.name).formatted(.list(type: .and)))"
-        }
-        if let file = protection.lastChecked, let date = protection.lastCheckedAt {
-            parts.append("Last checked \((file as NSString).lastPathComponent), \(Words.ago(date).lowercased())")
-        }
-        return parts.joined(separator: " · ")
+        guard let file = protection.lastChecked, let date = protection.lastCheckedAt else { return "" }
+        return "Last checked \((file as NSString).lastPathComponent), \(Words.ago(date).lowercased())"
     }
 
     private func account(_ scan: ScanRecord) -> String {
@@ -307,10 +301,9 @@ struct HomeView: View {
         return "Checked \(Words.ago(definitions.lastChecked).lowercased())"
     }
 
+    /// Why they couldn't update, when they couldn't; the title says the rest.
     private func definitionsDetail(_ definitions: DefinitionsStatus) -> String {
-        if let error = definitions.error { return error }
-        guard let mac = definitions.count(of: .mac), mac > 0 else { return "Updated by themselves, at least once a day" }
-        return "\(mac.formatted()) definitions for the Mac"
+        definitions.error ?? ""
     }
 }
 
@@ -333,10 +326,12 @@ private struct CardContent<Icon: View>: View {
                     .font(.system(size: 20, weight: .bold, design: .rounded))
                     .foregroundStyle(Theme.onBackdrop)
                     .fixedSize(horizontal: false, vertical: true)
-                Text(detail)
-                    .font(.callout)
-                    .foregroundStyle(Theme.onBackdropSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                if !detail.isEmpty {
+                    Text(detail)
+                        .font(.callout)
+                        .foregroundStyle(Theme.onBackdropSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 if let button {
                     Button(button.title, action: button.action)
                         .buttonStyle(PillButtonStyle())
