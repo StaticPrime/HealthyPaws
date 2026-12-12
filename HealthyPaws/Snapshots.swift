@@ -195,6 +195,10 @@ enum Snapshots {
         finding.openFindings = found.openFindings
         finding.scan?.threats = 2
         all.append(Shot(name: "scan-running-found", snapshot: finding, page: .scan))
+        var paused = scanning
+        paused.scan?.pause = .lowPowerMode
+        all.append(Shot(name: "scan-paused", snapshot: paused, page: .scan, size: NSSize(width: 980, height: 640)))
+        all.append(Shot(name: "scan-other-systems", snapshot: onlyOthers, page: .scan, size: NSSize(width: 980, height: 720)))
         all.append(Shot(name: "scan-clear", snapshot: clear, page: .scan))
         all.append(Shot(name: "scan-choose", snapshot: ready, page: .scan))
         let gathered = ["/Downloads", "/Downloads/Installer.pkg", "/Documents/Invoice.docm"]

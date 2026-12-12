@@ -1,24 +1,33 @@
 import HealthyPawsKit
 import SwiftUI
 
-/// Which system a find is malware for, as a small coloured picture of it: Windows' panes, the Android robot, the
-/// Linux penguin or a phone. All are drawn here.
+/// Which system a find is malware for, as a small coloured picture of it on a white tile: Windows' panes, the Android
+/// robot, the Linux penguin or a phone. All are drawn here. The tile is the same on the backdrop and on a light or dark
+/// panel, so each picture reads on all of them.
 struct SystemBadge: View {
     let system: OtherSystem
-    var size: CGFloat = 28
+    var size: CGFloat = 40
 
     var body: some View {
-        Group {
-            switch system {
-            case .windows: Canvas { context, size in Self.window(&context, size) }
-            case .android: Canvas { context, size in Self.robot(&context, size) }
-            case .linux: Canvas { context, size in Self.penguin(&context, size) }
-            case .ios:
-                Image(systemName: "iphone").resizable().scaledToFit().foregroundStyle(Color(red: 0.45, green: 0.45, blue: 0.5))
-            }
+        let shape = RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
+        shape
+            .fill(LinearGradient(colors: [.white, Color(nsColor: Theme.hex(0xE3E9EC))], startPoint: .top, endPoint: .bottom))
+            .overlay { shape.strokeBorder(.black.opacity(0.08), lineWidth: 1) }
+            .overlay { picture.frame(width: size * 0.64, height: size * 0.64) }
+            .frame(width: size, height: size)
+            .shadow(color: .black.opacity(0.2), radius: size * 0.1, y: size * 0.05)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("\(system.title) malware")
+    }
+
+    @ViewBuilder private var picture: some View {
+        switch system {
+        case .windows: Canvas { context, size in Self.window(&context, size) }
+        case .android: Canvas { context, size in Self.robot(&context, size) }
+        case .linux: Canvas { context, size in Self.penguin(&context, size) }
+        case .ios:
+            Image(systemName: "iphone").resizable().scaledToFit().foregroundStyle(Color(red: 0.45, green: 0.45, blue: 0.5))
         }
-        .frame(width: size, height: size)
-        .accessibilityLabel("\(system.title) malware")
     }
 
     /// Squares are given on a grid of 100.
