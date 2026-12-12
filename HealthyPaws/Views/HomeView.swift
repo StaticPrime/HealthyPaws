@@ -109,7 +109,7 @@ struct HomeView: View {
             break
         }
         if let version = snapshot.updateAvailable {
-            steps.append(Step(id: "app-update", title: "Update HealthyPaws to \(version)") { model.updater.install() })
+            steps.append(Step(id: "app-update", title: "Update to \(version)…") { model.updater.install() })
         }
         switch health {
         case .threats, .scanning, .needsDefinitions, .needsFullDiskAccess:
