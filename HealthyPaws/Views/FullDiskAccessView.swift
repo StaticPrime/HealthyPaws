@@ -31,14 +31,14 @@ struct FullDiskAccessView: View {
                 Button("Show HealthyPaws in Finder") {
                     NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL])
                 }
-                Button("Open System Settings") { model.openFullDiskAccessSettings() }
-                    .glassButton(prominent: true)
+                PawButton("Open System Settings", look: .green, compact: true) { model.openFullDiskAccessSettings() }
                     .keyboardShortcut(.defaultAction)
             }
         }
         .padding(24)
         .frame(width: 560)
-        .tint(Theme.accent)
+        // A sheet follows the Mac's light or dark: this green reads on its buttons in either.
+        .tint(Theme.accentText)
     }
 
     private func step(_ number: Int, _ text: String) -> some View {

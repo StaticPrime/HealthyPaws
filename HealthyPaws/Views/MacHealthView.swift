@@ -13,25 +13,13 @@ struct MacHealthView: View {
     private var busy: Bool { model.snapshot == nil || model.snapshot?.scan != nil }
 
     var body: some View {
-        VStack(spacing: 0) {
-            header.padding([.horizontal, .top], 20)
+        Group {
             if let report = model.macHealth {
-                unread(report)
-                controls
-                switch model.healthPart {
-                case .startup: startup(report)
-                case .apps: apps(report)
-                case .privacy: privacy(report)
-                }
+                checked(report)
             } else {
-                ContentUnavailableView {
-                    Label(summary.headline, systemImage: "stethoscope")
-                } description: {
-                    Text(summary.detail)
-                }
+                landing
             }
         }
-        .searchable(text: $search, prompt: "Name or place")
         .confirmationDialog(model.askingToRemove.map { "Remove “\($0.name)” from “\($0.access.title)”?" } ?? "",
                             isPresented: Binding(get: { model.askingToRemove != nil },
                                                  set: { if !$0 { model.askingToRemove = nil } }),
@@ -45,61 +33,154 @@ struct MacHealthView: View {
         .task(id: model.snapshot?.macHealth == nil) { model.checkHealthIfOld() }
     }
 
-    private var header: some View {
-        Card {
-            HStack(spacing: 16) {
-                Image(systemName: summary.symbol)
-                    .font(.system(size: 22, weight: .semibold))
-                    .foregroundStyle(summary.tint)
-                    .frame(width: 52, height: 52)
-                    .background(Circle().fill(summary.tint.opacity(0.14)))
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(summary.headline).font(.title2.bold())
-                    // No `fixedSize` outside the lists: it makes the window's smallest height taller than the window is
-                    // allowed to be, which hides the end of the list.
-                    Text(summary.detail).foregroundStyle(Theme.textSecondary)
+    /// Before the first look: the pug, how it stands, and Check Now.
+    private var landing: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 48) {
+                PugDisc(size: 260, busy: summary.isChecking)
+                firstLook
+            }
+            HStack(spacing: 32) {
+                PugDisc(size: 190, busy: summary.isChecking)
+                firstLook
+            }
+        }
+        .padding(.horizontal, 36)
+        .padding(.vertical, 24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private var firstLook: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            PageTitle("Mac Health")
+            Text(summary.headline)
+                .font(.title2.weight(.semibold))
+                .foregroundStyle(Theme.onBackdrop)
+            Text(summary.detail)
+                .font(.title3)
+                .foregroundStyle(Theme.onBackdropSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+            PawButton("Check Now", busy: summary.isChecking) {
+                if !summary.isChecking { model.perform(.checkHealth) }
+            }
+            .disabled(model.snapshot == nil)
+            .padding(.top, 12)
+        }
+        .frame(maxWidth: 420, alignment: .leading)
+    }
+
+    /// The title, how the checks stand, then the parts down the left and the open one's list on a panel.
+    private func checked(_ report: HealthReport) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .center) {
+                PageTitle("Mac Health")
+                Spacer(minLength: 20)
+                PageSearchField(prompt: "Name or place", text: $search)
+            }
+            status
+            unread(report)
+            HStack(alignment: .top, spacing: 14) {
+                VStack(alignment: .leading, spacing: 10) {
+                    ForEach(AppModel.HealthPart.allCases, id: \.self) { part($0, report) }
+                    Toggle("Only what stands out", isOn: $onlyConcerns)
+                        .toggleStyle(.checkbox)
+                        .foregroundStyle(Theme.onBackdrop)
+                        .padding(.top, 6)
+                        .padding(.leading, 4)
                 }
-                Spacer(minLength: 0)
-                if summary.isChecking {
-                    ProgressView().controlSize(.small).accessibilityLabel("Checking")
-                } else {
-                    Button("Check Now") { model.perform(.checkHealth) }
-                        .glassButton()
-                        .controlSize(.large)
-                        .disabled(model.snapshot == nil)
+                .frame(width: 210)
+                ListPanel {
+                    Group {
+                        switch model.healthPart {
+                        case .startup: startup(report)
+                        case .apps: apps(report)
+                        case .privacy: privacy(report)
+                        }
+                    }
+                    // Buttons' words in the green that reads on the panel, light or dark.
+                    .tint(Theme.accentText)
                 }
+            }
+        }
+        .padding(.horizontal, 36)
+        .padding(.top, 22)
+        .padding(.bottom, 24)
+    }
+
+    private var status: some View {
+        HStack(spacing: 14) {
+            IconTile(symbol: summary.symbol, palette: summary.warnings > 0 ? .orange : .green, size: 42)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(summary.headline)
+                    .font(.title3.weight(.semibold))
+                    .foregroundStyle(Theme.onBackdrop)
+                // No `fixedSize` outside the lists: it makes the window's smallest height taller than the window is
+                // allowed to be, which hides the end of the list.
+                Text(summary.detail)
+                    .font(.callout)
+                    .foregroundStyle(Theme.onBackdropSecondary)
+            }
+            Spacer(minLength: 12)
+            if summary.isChecking {
+                ProgressView().controlSize(.small).accessibilityLabel("Checking")
+            } else {
+                Button("Check Now") { model.perform(.checkHealth) }
+                    .buttonStyle(PillButtonStyle())
+                    .disabled(model.snapshot == nil)
             }
         }
     }
 
     @ViewBuilder private func unread(_ report: HealthReport) -> some View {
         if !report.unread.isEmpty {
-            HStack(spacing: 10) {
-                Image(systemName: "lock.fill").foregroundStyle(Theme.caution)
-                Text(report.unread.joined(separator: " "))
-                Spacer(minLength: 0)
-                if !report.fullAccess { Button("Give Full Disk Access…") { model.showsFullDiskAccess = true } }
+            BackdropNote(symbol: "lock.fill", text: report.unread.joined(separator: " ")) {
+                if !report.fullAccess {
+                    Button("Give Full Disk Access…") { model.showsFullDiskAccess = true }
+                        .buttonStyle(PillButtonStyle())
+                        .fixedSize()
+                }
             }
-            .padding(.horizontal, 24)
-            .padding(.top, 10)
         }
     }
 
-    private var controls: some View {
-        HStack {
-            Picker("Show", selection: $model.healthPart) {
-                ForEach(AppModel.HealthPart.allCases, id: \.self) { Text($0.title) }
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .fixedSize()
-            Spacer()
-            Toggle("Only what stands out", isOn: $onlyConcerns)
-                .toggleStyle(.checkbox)
+    /// One of the parts, as a card that opens it, with how many of its things to look at.
+    private func part(_ part: AppModel.HealthPart, _ report: HealthReport) -> some View {
+        let selected = model.healthPart == part
+        let warnings = switch part {
+        case .startup: report.startup.count { $0.concerns.level == .warning }
+        case .apps: report.apps.count { $0.concerns.level == .warning }
+        case .privacy: report.privacy.count { $0.concerns.level == .warning }
         }
-        .padding(.horizontal, 20)
-        .padding(.vertical, 12)
+        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+        return Button { model.healthPart = part } label: {
+            HStack(spacing: 12) {
+                IconTile(symbol: part.symbol, palette: part.palette, size: 34)
+                Text(part.title)
+                    .font(.headline)
+                    .foregroundStyle(Theme.onBackdrop)
+                    .lineLimit(1)
+                Spacer(minLength: 4)
+                if warnings > 0 {
+                    Text(warnings.formatted())
+                        .font(.caption.weight(.semibold))
+                        .monospacedDigit()
+                        .foregroundStyle(Theme.onBackdrop)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 3)
+                        .background(Capsule().fill(.white.opacity(0.12)))
+                }
+            }
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .backdropCard(radius: 16)
+            .overlay {
+                if selected { shape.strokeBorder(.white.opacity(0.7), lineWidth: 2) }
+            }
+            .contentShape(shape)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(warnings > 0 ? "\(part.title), \(Words.count(warnings, "warning"))" : part.title)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     /// Those that stand out first, then by name.
@@ -304,7 +385,7 @@ private struct HealthRow<Actions: View>: View {
                 if let icon {
                     Image(nsImage: icon).resizable().scaledToFit()
                 } else {
-                    Image(systemName: symbol).font(.title3).foregroundStyle(Theme.textSecondary)
+                    IconTile(symbol: symbol, palette: .slate, size: 28)
                 }
             }
             .frame(width: 30, height: 30)
@@ -384,7 +465,24 @@ extension HealthSummary {
     }
 
     var symbol: String { warnings > 0 ? "exclamationmark.triangle.fill" : "stethoscope" }
-    var tint: Color { warnings > 0 ? Theme.overdue : Theme.accent }
+}
+
+private extension AppModel.HealthPart {
+    var symbol: String {
+        switch self {
+        case .startup: "power"
+        case .apps: "checkmark.seal.fill"
+        case .privacy: "hand.raised.fill"
+        }
+    }
+
+    var palette: TilePalette {
+        switch self {
+        case .startup: .coral
+        case .apps: .blue
+        case .privacy: .violet
+        }
+    }
 }
 
 /// Removing malware that takes passwords doesn't take those back, so this says what does.
@@ -418,5 +516,63 @@ struct StealerAdviceView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(12)
         .background(Theme.overdue.opacity(0.12), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+    }
+}
+
+// MARK: Shared with Dog House and History
+
+/// A search field on a backdrop, frosted, beside a page's title.
+struct PageSearchField: View {
+    let prompt: String
+    @Binding var text: String
+
+    var body: some View {
+        HStack(spacing: 7) {
+            Image(systemName: "magnifyingglass")
+                .foregroundStyle(Theme.onBackdropSecondary)
+                .accessibilityHidden(true)
+            // The prompt at 0.75, which reads at 4.6:1 or better on the field.
+            TextField(prompt, text: $text, prompt: Text(prompt).foregroundStyle(.white.opacity(0.75)))
+                .textFieldStyle(.plain)
+                .foregroundStyle(Theme.onBackdrop)
+                .accessibilityLabel("Search")
+            if !text.isEmpty {
+                Button { text = "" } label: { Image(systemName: "xmark.circle.fill") }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(Theme.onBackdropSecondary)
+                    .accessibilityLabel("Clear Search")
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 7)
+        .frame(width: 240)
+        .backdropCard(radius: 10)
+    }
+}
+
+/// A solid panel for a page's list, in the Mac's own light or dark rather than the backdrop's, since a list is read
+/// closely and picked from.
+struct ListPanel<Content: View>: View {
+    @ViewBuilder var content: Content
+    @State private var scheme = MacLook.scheme(NSApp.effectiveAppearance)
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+        content
+            .foregroundStyle(Theme.textPrimary)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Theme.surface)
+            .clipShape(shape)
+            .overlay(shape.strokeBorder(.white.opacity(0.08)))
+            .shadow(color: .black.opacity(0.3), radius: 18, y: 8)
+            .environment(\.colorScheme, scheme)
+            .onReceive(NSApp.publisher(for: \.effectiveAppearance)) { scheme = MacLook.scheme($0) }
+    }
+}
+
+/// The Mac's own light or dark, which the window's backdrops set aside.
+private enum MacLook {
+    static func scheme(_ appearance: NSAppearance) -> ColorScheme {
+        appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? .dark : .light
     }
 }

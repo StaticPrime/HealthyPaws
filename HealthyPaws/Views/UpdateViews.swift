@@ -7,14 +7,12 @@ struct UpdateBanner: View {
 
     var body: some View {
         if let version = model.snapshot?.updateAvailable {
-            HStack(spacing: 12) {
-                Image(systemName: "arrow.down.circle.fill").foregroundStyle(Theme.accent)
-                Text("HealthyPaws \(version) is available.")
-                Spacer()
+            BackdropNote(symbol: "arrow.down.circle.fill", text: "HealthyPaws \(version) is available.") {
                 Button("Update…") { model.updater.install() }
+                    .buttonStyle(PillButtonStyle(prominent: true))
             }
-            .padding(12)
-            .background(Theme.accent.opacity(0.1))
+            .padding(.horizontal, 24)
+            .padding(.top, 10)
         }
     }
 }
