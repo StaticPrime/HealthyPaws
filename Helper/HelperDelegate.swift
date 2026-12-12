@@ -32,6 +32,8 @@ final class HelperDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_: Notification) {
         #if DEBUG
+        // Pictures of the panel, before anything of HealthyPaws' own is opened or started.
+        if PanelSnapshots.run() { return }
         if HelperSelfTest.run() { return }
         #endif
         do {

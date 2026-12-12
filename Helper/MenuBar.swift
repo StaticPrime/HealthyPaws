@@ -2,9 +2,10 @@ import AppKit
 import HealthyPawsKit
 import SwiftUI
 
-/// The paw in the menu bar. A click opens the panel; a right-click, the menu.
+/// The paw in the menu bar. A click opens the panel (`HelperPanel`), whose tiles open their details (`PanelDetailView`)
+/// beside it; a right-click, or a Control-click, the menu.
 @MainActor
-final class MenuBar: NSObject, NSPopoverDelegate {
+final class MenuBar: NSObject {
     /// How the paw looks. The button is only touched when this changes: setting its picture again moves the panel that
     /// hangs from it.
     private struct Look: Equatable {
@@ -17,37 +18,86 @@ final class MenuBar: NSObject, NSPopoverDelegate {
     private enum Tint { case none, due, overdue, alarm }
 
     private let core: HelperCore
+    private let model = PanelModel()
     private var item: NSStatusItem?
-    private let popover = NSPopover()
+    private lazy var panel = PanelWindow(content: { [unowned self] in
+        PanelHostingController.make(HelperPanel(model: model))
+    }, side: { [unowned self] in
+        PanelHostingController.make(PanelDetailView(model: model))
+    })
     private var pulse: Timer?
     private var pulsed = false
     private var shown: Look?
+    /// The Dog House's newest, read when its details open, and History's revision then: they're read again only after
+    /// it changes.
+    private var newest: (revision: Int, items: [DogHouseItem])?
     var onCheckForUpdates: () -> Void = {}
 
     init(core: HelperCore) {
         self.core = core
         super.init()
-        popover.behavior = .transient
-        popover.delegate = self
-        let host = NSHostingController(rootView: HelperPanel(core: core, close: { [weak self] in self?.popover.close() }))
-        host.sizingOptions = .preferredContentSize
-        popover.contentViewController = host
+        panel.onClose = { [weak self] in
+            guard let self else { return }
+            item?.button?.highlight(false)
+            model.detail = nil
+            paw()
+        }
+        panel.onSideEscape = { [weak self] in self?.model.detail = nil }
+        model.onDetail = { [weak self] tile in
+            guard let self else { return }
+            if tile == .dogHouse { update() }
+            if tile == nil { panel.closeSide() } else { panel.showSide() }
+        }
+        model.onOpen = { [weak self] page in
+            self?.closePanel()
+            HelperDelegate.open(page)
+        }
+        model.onScan = { [weak self] kind in _ = self?.core.startScan(ScanRequest(kind: kind)) }
+        model.onPause = { [weak self] in self?.core.pauseScan() }
+        model.onResume = { [weak self] in self?.core.resumeScan() }
+        model.onStop = { [weak self] in self?.core.stopScan() }
+        model.onCheckForUpdates = { [weak self] in
+            self?.closePanel()
+            self?.onCheckForUpdates()
+        }
+        model.onAbout = { [weak self] in
+            self?.closePanel()
+            AboutWindowController.show()
+        }
     }
 
     func refresh(visible: Bool) {
         guard visible else {
-            popover.close()
             if let item { NSStatusBar.system.removeStatusItem(item) }
             item = nil
             shown = nil
             beats(false)
+            closePanel()
             return
         }
-        let item = self.item ?? make()
-        self.item = item
-        // The paw holds still while the panel is open, which shows how the scan is going itself.
-        beats(core.isWorking && !popover.isShown && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+        if item == nil { item = make() }
+        // What the panel shows is gathered only while it's open.
+        if panel.isOpen { update() }
+        paw()
+    }
+
+    /// The paw holds still while the panel is open, which shows how the scan is going itself.
+    private func paw() {
+        guard let item else { return }
+        beats(core.isWorking && !panel.isOpen && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
         draw(item)
+    }
+
+    /// Hands the panel what `HelperCore` knows now.
+    private func update() {
+        var newest: [DogHouseItem] = []
+        if model.detail == .dogHouse {
+            if self.newest?.revision != core.revision {
+                self.newest = (core.revision, Array(((try? core.dogHouse.items()) ?? []).prefix(3)))
+            }
+            newest = self.newest?.items ?? []
+        }
+        model.update(PanelState(core, newestInDogHouse: newest))
     }
 
     private func beats(_ beating: Bool) {
@@ -68,8 +118,6 @@ final class MenuBar: NSObject, NSPopoverDelegate {
         pulsed.toggle()
         if let item { draw(item) }
     }
-
-    func popoverDidClose(_: Notification) { refresh(visible: item != nil) }
 
     private func make() -> NSStatusItem {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
@@ -110,23 +158,37 @@ final class MenuBar: NSObject, NSPopoverDelegate {
     }
 
     @objc private func clicked() {
-        guard let button = item?.button else { return }
-        if NSApp.currentEvent?.type == .rightMouseUp || NSApp.currentEvent?.modifierFlags.contains(.control) == true {
-            return showMenu()
-        }
-        if popover.isShown {
-            popover.close()
+        let event = NSApp.currentEvent
+        if event?.type == .rightMouseUp || event?.modifierFlags.contains(.control) == true { return showMenu() }
+        if panel.isOpen {
+            closePanel()
         } else {
-            core.refreshAccess()
-            // Still, before the panel hangs from it.
-            beats(false)
-            if let item { draw(item) }
-            popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
-            popover.contentViewController?.view.window?.makeKey()
+            showPanel()
         }
     }
 
+    /// Opens the panel under the paw, never taller than the room below the menu bar.
+    private func showPanel() {
+        guard let item, let button = item.button else { return }
+        core.refreshAccess()
+        update()
+        model.scrollHeight = min(600, PanelWindow.room(on: button.window?.screen) - 130)
+        // Still, before the panel hangs from it.
+        beats(false)
+        draw(item)
+        panel.show(under: button)
+        // Once the click that opened it is done with the button, which would take its highlight away.
+        DispatchQueue.main.async { [weak self] in
+            if self?.panel.isOpen == true { self?.item?.button?.highlight(true) }
+        }
+    }
+
+    private func closePanel() {
+        panel.close()
+    }
+
     private func showMenu() {
+        closePanel()
         let menu = NSMenu()
         menu.addItem(withTitle: "Check for Updates…", action: #selector(checkForUpdates), keyEquivalent: "").target = self
         menu.addItem(withTitle: "Settings…", action: #selector(settings), keyEquivalent: "").target = self
