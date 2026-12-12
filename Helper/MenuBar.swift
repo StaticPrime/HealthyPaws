@@ -53,6 +53,7 @@ final class MenuBar: NSObject {
             HelperDelegate.open(page)
         }
         model.onScan = { [weak self] kind in _ = self?.core.startScan(ScanRequest(kind: kind)) }
+        model.onUpdateDefinitions = { [weak self] in self?.core.updateDefinitions() }
         model.onPause = { [weak self] in self?.core.pauseScan() }
         model.onResume = { [weak self] in self?.core.resumeScan() }
         model.onStop = { [weak self] in self?.core.stopScan() }

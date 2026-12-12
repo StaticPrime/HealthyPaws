@@ -90,6 +90,12 @@ enum Theme {
     /// A green paw button, top to bottom: white words on it read at 4.7:1 or better.
     static let buttonTop = Color(nsColor: hex(0x23861A))
     static let buttonBottom = Color(nsColor: hex(0x136609))
+    /// An orange paw button, for the System Scan: white words on it read at 4.6:1 or better.
+    static let orangeButtonTop = Color(nsColor: hex(0xC2530A))
+    static let orangeButtonBottom = Color(nsColor: hex(0x9A3F05))
+    /// A red paw button, for the Deep Scan: white words on it read at 5.6:1 or better.
+    static let redButtonTop = Color(nsColor: hex(0xC8262A))
+    static let redButtonBottom = Color(nsColor: hex(0x9E1A1D))
 
     /// Words on a backdrop.
     static let onBackdrop = Color.white

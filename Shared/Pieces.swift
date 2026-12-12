@@ -14,6 +14,8 @@ struct PawButton: View {
         case frosted
         /// HealthyPaws' green, on a light or dark panel.
         case green
+        /// Orange and red, on the menu bar panel: the System Scan and the Deep Scan.
+        case orange, red
     }
 
     let title: String
@@ -22,21 +24,24 @@ struct PawButton: View {
     var busy = false
     /// The menu bar panel's size, a step smaller than a window's.
     var compact = false
+    /// As wide as it's given, so buttons side by side are the same size.
+    var wide = false
     let action: () -> Void
 
     init(_ title: String, symbol: String = "pawprint.fill", look: Look = .white, busy: Bool = false,
-         compact: Bool = false, action: @escaping () -> Void) {
+         compact: Bool = false, wide: Bool = false, action: @escaping () -> Void) {
         self.title = title
         self.symbol = symbol
         self.look = look
         self.busy = busy
         self.compact = compact
+        self.wide = wide
         self.action = action
     }
 
     var body: some View {
         Button(action: action) { Text(title) }
-            .buttonStyle(PawButtonStyle(symbol: symbol, look: look, busy: busy, compact: compact))
+            .buttonStyle(PawButtonStyle(symbol: symbol, look: look, busy: busy, compact: compact, wide: wide))
     }
 }
 
@@ -45,9 +50,10 @@ private struct PawButtonStyle: ButtonStyle {
     let look: PawButton.Look
     let busy: Bool
     let compact: Bool
+    let wide: Bool
 
     func makeBody(configuration: Configuration) -> some View {
-        PawCapsule(label: configuration.label, symbol: symbol, look: look, busy: busy, compact: compact,
+        PawCapsule(label: configuration.label, symbol: symbol, look: look, busy: busy, compact: compact, wide: wide,
                    pressed: configuration.isPressed)
     }
 }
@@ -58,6 +64,7 @@ private struct PawCapsule<Label: View>: View {
     let look: PawButton.Look
     let busy: Bool
     let compact: Bool
+    let wide: Bool
     let pressed: Bool
     @Environment(\.isEnabled) private var isEnabled
 
@@ -75,11 +82,11 @@ private struct PawCapsule<Label: View>: View {
             label.font(.system(size: compact ? 13.5 : 16, weight: .semibold, design: .rounded))
                 .lineLimit(1)
         }
-        // A paw button is as wide as what it says, and never wraps.
+        // A paw button is at least as wide as what it says, and never wraps.
         .fixedSize()
         .foregroundStyle(ink)
         .padding(.horizontal, compact ? 16 : 24)
-        .frame(minWidth: compact ? 0 : 120, minHeight: compact ? 34 : 46)
+        .frame(minWidth: compact ? 0 : 120, maxWidth: wide ? .infinity : nil, minHeight: compact ? 34 : 46)
         .background { background }
         .contentShape(Capsule())
         .scaleEffect(pressed ? 0.97 : 1)
@@ -96,11 +103,16 @@ private struct PawCapsule<Label: View>: View {
             // As faint as a frosted pill, so white words on it read at 4.5:1 or better.
             Capsule().fill(.white.opacity(pressed ? 0.2 : 0.1))
             Capsule().strokeBorder(.white.opacity(0.26))
-        case .green:
-            Capsule().fill(LinearGradient(colors: [Theme.buttonTop, Theme.buttonBottom], startPoint: .top, endPoint: .bottom))
-                .opacity(pressed ? 0.85 : 1)
-                .shadow(color: Theme.buttonBottom.opacity(0.3), radius: 6, y: 3)
+        case .green: filled(Theme.buttonTop, Theme.buttonBottom)
+        case .orange: filled(Theme.orangeButtonTop, Theme.orangeButtonBottom)
+        case .red: filled(Theme.redButtonTop, Theme.redButtonBottom)
         }
+    }
+
+    private func filled(_ top: Color, _ bottom: Color) -> some View {
+        Capsule().fill(LinearGradient(colors: [top, bottom], startPoint: .top, endPoint: .bottom))
+            .opacity(pressed ? 0.85 : 1)
+            .shadow(color: bottom.opacity(0.3), radius: 6, y: 3)
     }
 }
 

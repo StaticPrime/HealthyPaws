@@ -164,15 +164,21 @@ enum PanelSnapshots {
         progress.fraction = 0.37
         scanning.snapshot.scan = progress
 
-        // No Quick Scan for three days, and the System Scan's a week late.
+        // No Quick Scan ever, and the System Scan and Deep Scan late: all three due, so Latest Scan offers two.
         var due = healthy
         due.snapshot.lastQuickScan = nil
         due.snapshot.lastSystemScan = now - 15 * day
-        due.snapshot.lastFullScan = now - 20 * day
-        due.dueScans = [.system]
+        due.snapshot.lastFullScan = now - 40 * day
+        due.dueScans = [.system, .fullSystem]
         due.latestScan = ScanRecord(id: UUID(), kind: .fullSystem, deep: true, startedAt: now - 20 * day - 3000,
                                     finishedAt: now - 20 * day, outcome: .completed, checked: 512_004, unchanged: 0)
         due.snapshot.urgency = .overdue
+
+        // A Quick Scan today, with the System Scan and Deep Scan due; and the Deep Scan alone due.
+        var longer = healthy
+        longer.dueScans = [.system, .fullSystem]
+        var deep = healthy
+        deep.dueScans = [.fullSystem]
 
         // Mac Health has things to look at, and a new HealthyPaws is out.
         var attention = healthy
@@ -207,14 +213,14 @@ enum PanelSnapshots {
             Shot(name: "scanning", state: scanning),
             Shot(name: "due", state: due),
             Shot(name: "attention", state: attention),
-            Shot(name: "protection", state: healthy, detail: .protection),
             Shot(name: "latest-scan", state: due, detail: .latestScan),
+            Shot(name: "latest-scan-longer", state: longer, detail: .latestScan),
+            Shot(name: "latest-scan-deep", state: deep, detail: .latestScan),
+            Shot(name: "latest-scan-none", state: healthy, detail: .latestScan),
             Shot(name: "mac-health", state: warnings, detail: .macHealth),
             Shot(name: "dog-house", state: healthy, detail: .dogHouse),
-            Shot(name: "definitions", state: healthy, detail: .definitions),
-            Shot(name: "scans", state: due, detail: .scans),
-            Shot(name: "off", state: off, detail: .protection),
-            Shot(name: "definitions-old", state: old, detail: .definitions),
+            Shot(name: "off", state: off),
+            Shot(name: "definitions-old", state: old),
             Shot(name: "paused", state: paused),
             Shot(name: "screen", state: threat, tall: false),
         ]

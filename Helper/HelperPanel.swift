@@ -2,9 +2,9 @@ import HealthyPawsKit
 import SwiftUI
 
 /// What opens under the paw: how the Mac stands, with the pug; the scan under way and what's been found; a tile each
-/// for automatic protection, the latest scan, Mac Health, the Dog House, the definitions and the scans to come, each
-/// opening short details beside the panel (`PanelDetailView`); and the next thing worth doing. Its buttons start, pause
-/// and stop scans, and open HealthyPaws at the page that does the rest.
+/// for automatic protection, the latest scan, Mac Health, the Dog House and the definitions, the middle three opening
+/// short details beside the panel (`PanelDetailView`); and the next thing worth doing. Its buttons start, pause and stop
+/// scans, update the definitions, and open HealthyPaws at the page that does the rest.
 struct HelperPanel: View {
     let model: PanelModel
 
@@ -112,7 +112,7 @@ struct HelperPanel: View {
 
     // MARK: Tiles
 
-    /// Two to a row.
+    /// Two to a row, and the last across the row when it's on its own.
     private var tiles: some View {
         let list = PanelTile.allCases
         return VStack(spacing: 10) {
@@ -128,11 +128,17 @@ struct HelperPanel: View {
 
     private func tile(_ tile: PanelTile) -> some View {
         let face = Self.face(tile, state)
+        let update = tile == .definitions && Self.canUpdate(snapshot.definitions, now: state.now)
         return PanelTileButton(symbol: face.symbol, palette: face.palette, title: tile.title, value: face.value,
                                more: face.more, spoken: face.spoken, valueColor: face.color,
-                               selected: model.detail == tile) {
-            model.toggleDetail(tile)
-        }
+                               selected: model.detail == tile,
+                               action: tile.hasDetails ? { model.toggleDetail(tile) } : nil,
+                               button: update ? ("Update Definitions", { model.onUpdateDefinitions() }) : nil)
+    }
+
+    /// Whether asking for new definitions would fetch them now: they aren't up to date, and aren't being fetched.
+    static func canUpdate(_ definitions: DefinitionsStatus, now: Date) -> Bool {
+        !definitions.isUpdating && !definitions.isFresh(now: now)
     }
 
     /// What a tile shows: its symbol and colour, and how it stands in a few words.
@@ -151,11 +157,15 @@ struct HelperPanel: View {
         let snapshot = state.snapshot
         switch tile {
         case .protection:
+            // On or off, and what it last checked, when.
             let protection = snapshot.protection ?? ProtectionStatus()
+            var last: String?
+            if let file = protection.lastChecked, let date = protection.lastCheckedAt {
+                last = "\((file as NSString).lastPathComponent), \(Words.ago(date, now: state.now).lowercased())"
+            }
             return protection.isOn
-                ? Face(symbol: "shield.lefthalf.filled", palette: .green,
-                       value: "On, watching \(Words.count(protection.places.count, "place"))")
-                : Face(symbol: "shield.slash.fill", palette: .amber, value: "Off", color: PanelLook.caution)
+                ? Face(symbol: "shield.lefthalf.filled", palette: .green, value: "On", more: last)
+                : Face(symbol: "shield.slash.fill", palette: .amber, value: "Off", more: last, color: PanelLook.caution)
         case .latestScan:
             guard let scan = state.latestScan else {
                 return Face(symbol: "magnifyingglass", palette: .slate, value: Words.ago(nil, now: state.now))
@@ -178,14 +188,6 @@ struct HelperPanel: View {
             let definitions = snapshot.definitions
             return Face(symbol: "books.vertical.fill", palette: .teal, value: definitionsShort(definitions, now: state.now),
                         color: definitions.error != nil && !definitions.isUpdating ? PanelLook.caution : PanelLook.secondary)
-        case .scans:
-            if let due = state.dueScans.first {
-                return Face(symbol: "calendar", palette: .violet, value: "A \(due.title) is due", color: PanelLook.caution)
-            }
-            guard let next = nextScheduled(snapshot.settings, now: state.now) else {
-                return Face(symbol: "calendar", palette: .violet, value: "Not scheduled")
-            }
-            return Face(symbol: "calendar", palette: .violet, value: "\(next.title) \(relative(next.date, now: state.now))")
         }
     }
 
@@ -222,31 +224,10 @@ struct HelperPanel: View {
     static func isUpToDate(_ definitions: DefinitionsStatus, now: Date) -> Bool {
         definitions.isReady && definitions.isFresh(now: now) && definitions.error == nil
     }
-
-    /// The scans HealthyPaws starts by itself: the System Scan, the Deep Scan and the scans someone set up, each with
-    /// when it's wanted.
-    static func schedules(_ settings: PawsSettings) -> [(title: String, timing: ScanTiming, kind: ScanKind)] {
-        [(ScanKind.system.title, settings.systemTiming, .system), (ScanKind.fullSystem.title, settings.deepTiming, .fullSystem)]
-            + settings.profiles.filter(\.timing.isOn).map { ($0.name, $0.timing, .profile) }
-    }
-
-    /// The next scan HealthyPaws starts by itself, and when.
-    static func nextScheduled(_ settings: PawsSettings, now: Date) -> (title: String, date: Date)? {
-        schedules(settings).filter(\.timing.isOn)
-            .compactMap { schedule in schedule.timing.next(after: now).map { (schedule.title, $0) } }
-            .min { $0.1 < $1.1 }
-    }
-
-    /// "tomorrow", "in 3 days".
-    static func relative(_ date: Date, now: Date) -> String {
-        let formatter = RelativeDateTimeFormatter()
-        formatter.dateTimeStyle = .named
-        return formatter.localizedString(for: date, relativeTo: now)
-    }
 }
 
-/// One of the panel's tiles: its icon, name and how it stands. A click shows its details beside the panel, or hides
-/// them again.
+/// One of the panel's tiles: its icon, name and how it stands. A tile with details shows them beside the panel when
+/// clicked, or hides them again; one without is a card, with a button of its own when there's something to do.
 struct PanelTileButton: View {
     let symbol: String
     let palette: TilePalette
@@ -256,11 +237,31 @@ struct PanelTileButton: View {
     var spoken: String?
     var valueColor = PanelLook.secondary
     let selected: Bool
-    let action: () -> Void
+    /// Shows or hides the details; nil for a tile without them.
+    let action: (() -> Void)?
+    /// What to do, for a tile without details.
+    var button: (title: String, run: () -> Void)?
     @State private var hovering = false
 
     var body: some View {
-        Button(action: action) {
+        if let action {
+            Button(action: action) { card }
+                .buttonStyle(.plain)
+                .onHover { hovering = $0 }
+                .help(selected ? "Hide the details" : "Show more about \(title)")
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(spokenLabel)
+                .accessibilityHint(selected ? "Hides the details" : "Shows the details beside the panel")
+                .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
+        } else {
+            card
+        }
+    }
+
+    private var spokenLabel: String { [title, value, more, spoken].compactMap { $0 }.joined(separator: ", ") }
+
+    private var card: some View {
+        HStack(alignment: .bottom, spacing: 10) {
             VStack(alignment: .leading, spacing: 10) {
                 IconTile(symbol: symbol, palette: palette, size: 30)
                 VStack(alignment: .leading, spacing: 2) {
@@ -278,18 +279,17 @@ struct PanelTileButton: View {
                 }
                 Spacer(minLength: 0)
             }
-            .padding(12)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .contentShape(Rectangle())
-            .panelCard(raised: hovering || selected, ring: selected ? PanelLook.bar : nil)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(spokenLabel)
+            if let button {
+                Spacer(minLength: 0)
+                PawButton(button.title, look: .green, compact: true, action: button.run)
+            }
         }
-        .buttonStyle(.plain)
-        .onHover { hovering = $0 }
-        .help(selected ? "Hide the details" : "Show more about \(title)")
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel([title, value, more, spoken].compactMap { $0 }.joined(separator: ", "))
-        .accessibilityHint(selected ? "Hides the details" : "Shows the details beside the panel")
-        .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
+        .padding(12)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .contentShape(Rectangle())
+        .panelCard(raised: hovering || selected, ring: selected ? PanelLook.bar : nil)
     }
 
     private func line(_ text: String) -> some View {
@@ -395,7 +395,7 @@ private struct FoundCard: View {
 }
 
 /// The next thing worth doing, one at a time: what it is, and the paw button that does it or opens HealthyPaws where
-/// it's done. With more than one, arrows step through them. With nothing to do, it offers a Quick Scan.
+/// it's done. With more than one, arrows step through them. With nothing to do, it isn't there.
 struct NextStepCard: View {
     let model: PanelModel
     @State private var index = 0
@@ -403,9 +403,8 @@ struct NextStepCard: View {
     var body: some View {
         let state = model.state
         let steps = PanelStep.all(state)
-        let shown = steps.isEmpty ? nil : steps[min(index, steps.count - 1)]
-        // With nothing else to do, a scan under way or threats waiting have cards of their own that say it all.
-        if shown != nil || (state.snapshot.scan == nil && state.threats.isEmpty) {
+        if !steps.isEmpty {
+            let shown = steps[min(index, steps.count - 1)]
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 6) {
                     Text("Next Step")
@@ -416,24 +415,22 @@ struct NextStepCard: View {
                     if steps.count > 1 { pager(count: steps.count) }
                 }
                 HStack(alignment: .top, spacing: 14) {
-                    IconTile(symbol: shown?.symbol ?? "bolt.fill", palette: shown.map { Self.palette($0.palette) } ?? .green,
-                             size: 40)
+                    IconTile(symbol: shown.symbol, palette: Self.palette(shown.palette), size: 40)
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(shown?.title ?? ScanKind.quick.title)
+                        Text(shown.title)
                             .font(.system(size: 14, weight: .semibold))
                             .foregroundStyle(PanelLook.text)
                             .fixedSize(horizontal: false, vertical: true)
                         // Not said twice when it's what the verdict above says already.
-                        if shown?.title != state.health.headline {
-                            Text(shown?.text ?? "It checks where malware usually lands.")
+                        if shown.title != state.health.headline {
+                            Text(shown.text)
                                 .font(.system(size: 12.5))
                                 .foregroundStyle(PanelLook.secondary)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                         // One green paw at a time: while threats wait, theirs is the one.
-                        PawButton(shown?.button ?? "Scan Now", look: state.threats.isEmpty ? .green : .frosted,
-                                  compact: true) {
-                            if let shown { model.perform(shown.action) } else { model.onScan(.quick) }
+                        PawButton(shown.button, look: state.threats.isEmpty ? .green : .frosted, compact: true) {
+                            model.perform(shown.action)
                         }
                         .padding(.top, 8)
                     }

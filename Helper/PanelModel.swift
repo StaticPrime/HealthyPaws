@@ -2,9 +2,10 @@ import Foundation
 import HealthyPawsKit
 import Observation
 
-/// The panel's tiles, each of which opens its details beside it.
+/// The panel's tiles. The Latest Scan, Mac Health and the Dog House open their details beside it; automatic
+/// protection and the definitions say all there is on the tile.
 enum PanelTile: CaseIterable {
-    case protection, latestScan, macHealth, dogHouse, definitions, scans
+    case protection, latestScan, macHealth, dogHouse, definitions
 
     var title: String {
         switch self {
@@ -13,7 +14,13 @@ enum PanelTile: CaseIterable {
         case .macHealth: "Mac Health"
         case .dogHouse: "Dog House"
         case .definitions: "Definitions"
-        case .scans: "Scans"
+        }
+    }
+
+    var hasDetails: Bool {
+        switch self {
+        case .latestScan, .macHealth, .dogHouse: true
+        case .protection, .definitions: false
         }
     }
 }
@@ -53,6 +60,11 @@ struct PanelState: Equatable {
     }
 
     var health: Health { Health.of(snapshot, now: now) }
+    /// The scans that are due, Quick before System before Deep.
+    var dueKinds: [ScanKind] {
+        let quick = Health.nextScan(snapshot, now: now)?.kind == .quick
+        return (quick ? [.quick] : []) + [ScanKind.system, .fullSystem].filter(dueScans.contains)
+    }
     var threats: [Finding] { snapshot.openFindings.threats }
     var otherSystems: Int { snapshot.openFindings.forOtherSystems.count }
     /// A scan is under way and not paused, which sets the pug's sparkles going.
@@ -137,6 +149,7 @@ final class PanelModel {
     /// What the panel's buttons do beyond it: set by the menu bar.
     @ObservationIgnored var onOpen: (String) -> Void = { _ in }
     @ObservationIgnored var onScan: (ScanKind) -> Void = { _ in }
+    @ObservationIgnored var onUpdateDefinitions: () -> Void = {}
     @ObservationIgnored var onPause: () -> Void = {}
     @ObservationIgnored var onResume: () -> Void = {}
     @ObservationIgnored var onStop: () -> Void = {}
@@ -151,6 +164,7 @@ final class PanelModel {
 
     /// Shows a tile's details beside the panel, or hides them when they're already showing.
     func toggleDetail(_ tile: PanelTile) {
+        guard tile.hasDetails else { return }
         detail = detail == tile ? nil : tile
     }
 

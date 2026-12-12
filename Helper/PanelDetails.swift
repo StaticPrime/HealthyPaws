@@ -1,9 +1,9 @@
 import HealthyPawsKit
-import PawsWire
 import SwiftUI
 
-/// A tile's details, beside the panel: a little more about it, and the way to its page in HealthyPaws. Like the panel,
-/// it shows only what HealthyPaws Helper knows already.
+/// The details of the Latest Scan, Mac Health or the Dog House, beside the panel: a little more about it, and the scans
+/// that are due or the way to its page in HealthyPaws. Like the panel, it shows only what HealthyPaws Helper knows
+/// already.
 struct PanelDetailView: View {
     let model: PanelModel
 
@@ -47,12 +47,10 @@ struct PanelDetailView: View {
 
     @ViewBuilder private func content(_ tile: PanelTile) -> some View {
         switch tile {
-        case .protection: protection
         case .latestScan: latestScan
         case .macHealth: macHealth
         case .dogHouse: dogHouse
-        case .definitions: definitions
-        case .scans: scans
+        case .protection, .definitions: EmptyView()
         }
     }
 
@@ -80,36 +78,6 @@ struct PanelDetailView: View {
             .frame(maxWidth: .infinity, alignment: .trailing)
     }
 
-    // MARK: Automatic Protection
-
-    @ViewBuilder private var protection: some View {
-        let protection = snapshot.protection ?? ProtectionStatus()
-        if protection.isOn {
-            summary(.protection, "On", lastChecked(protection))
-            let groups = WatchGroup.allCases.compactMap { group in
-                let count = protection.places.count { $0.group == group }
-                return count > 0 ? (group, count) : nil
-            }
-            if !groups.isEmpty {
-                DetailList(title: "Watching") {
-                    ForEach(groups, id: \.0) { group, count in
-                        DetailRow(title: group.title,
-                                  detail: group == .browsers && !protection.browsers.isEmpty
-                                      ? protection.browsers.map(\.name).formatted(.list(type: .and)) : nil,
-                                  value: Words.count(count, "place"))
-                    }
-                }
-            }
-        } else {
-            summary(.protection, "Off", "New files are only checked when you scan.", color: PanelLook.caution)
-        }
-    }
-
-    private func lastChecked(_ protection: ProtectionStatus) -> String? {
-        guard let file = protection.lastChecked, let date = protection.lastCheckedAt else { return nil }
-        return "Last checked \((file as NSString).lastPathComponent), \(Words.ago(date, now: state.now).lowercased())"
-    }
-
     // MARK: Latest Scan
 
     @ViewBuilder private var latestScan: some View {
@@ -118,21 +86,37 @@ struct PanelDetailView: View {
         } else {
             summary(.latestScan, "No scans yet", nil)
         }
-        if snapshot.scan == nil { scanButtons }
+        if snapshot.scan == nil { dueScans }
     }
 
-    /// A paw button for the scan wanted now, a Quick Scan when none is, and a pill for each other scan that's due.
-    private var scanButtons: some View {
-        let due = Health.nextScan(snapshot, now: state.now)?.kind
-        var kinds = [due ?? .quick]
-        for kind in [ScanKind.quick] + state.dueScans where !kinds.contains(kind) { kinds.append(kind) }
-        return HStack(spacing: 8) {
-            PawButton(kinds[0].title, look: .green, compact: true) { model.onScan(kinds[0]) }
-            ForEach(kinds.dropFirst(), id: \.self) { kind in
-                Button(kind.title) { model.onScan(kind) }.buttonStyle(PanelPillStyle())
+    /// A paw button for each scan that's due, two at most and all the same size, Quick before System before Deep; or
+    /// word that none is.
+    @ViewBuilder private var dueScans: some View {
+        let due = Array(state.dueKinds.prefix(2))
+        if due.isEmpty {
+            Text("No Scans Due")
+                .font(.system(size: 13.5, weight: .semibold))
+                .foregroundStyle(PanelLook.secondary)
+                .padding(.top, 2)
+        } else {
+            HStack(spacing: 8) {
+                ForEach(due, id: \.self) { kind in
+                    PawButton(kind.title, look: Self.look(kind), compact: true, wide: true) { model.onScan(kind) }
+                }
+                // One alone is as wide as it would be beside another.
+                if due.count == 1 { Color.clear.frame(maxWidth: .infinity, maxHeight: 1) }
             }
+            .padding(.top, 4)
         }
-        .padding(.top, 4)
+    }
+
+    /// Quick green, System orange, Deep red.
+    private static func look(_ kind: ScanKind) -> PawButton.Look {
+        switch kind {
+        case .system: .orange
+        case .fullSystem: .red
+        default: .green
+        }
     }
 
     // MARK: Mac Health
@@ -178,65 +162,5 @@ struct PanelDetailView: View {
             }
         }
         open("dog-house")
-    }
-
-    // MARK: Definitions
-
-    @ViewBuilder private var definitions: some View {
-        let definitions = snapshot.definitions
-        // When they're up to date, how old they are; when they aren't, when they were last checked for.
-        let line: String? = if definitions.isUpdating || !definitions.isReady {
-            nil
-        } else if HelperPanel.isUpToDate(definitions, now: state.now) {
-            definitions.lastUpdated.map { "Updated \(Words.ago($0, now: state.now).lowercased())" }
-        } else if definitions.lastUpdated != nil {
-            definitions.lastChecked.map { "Checked \(Words.ago($0, now: state.now).lowercased())" }
-        } else {
-            nil
-        }
-        summary(.definitions, HelperPanel.definitionsShort(definitions, now: state.now), line,
-                color: definitions.error != nil && !definitions.isUpdating ? PanelLook.caution : PanelLook.text)
-        if let error = definitions.error, !definitions.isUpdating { PanelNote(error, color: PanelLook.caution) }
-        if let mac = definitions.count(of: .mac), mac > 0 {
-            let all = SignatureType.allCases.compactMap { definitions.count(of: $0) }.reduce(0, +)
-            HStack(spacing: 10) {
-                figure(mac, "For the Mac")
-                figure(all, "In all")
-            }
-            .fixedSize(horizontal: false, vertical: true)
-        }
-    }
-
-    private func figure(_ count: Int, _ name: String) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(count.formatted())
-                .font(PanelLook.figure(20).monospacedDigit())
-                .foregroundStyle(PanelLook.text)
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-            Text(name).font(.system(size: 12.5)).foregroundStyle(PanelLook.secondary)
-        }
-        .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .panelCard(radius: 14)
-        .accessibilityElement(children: .combine)
-    }
-
-    // MARK: Scans
-
-    @ViewBuilder private var scans: some View {
-        let settings = snapshot.settings
-        let face = HelperPanel.face(.scans, state)
-        summary(.scans, face.value, nil, color: state.dueScans.isEmpty ? PanelLook.text : PanelLook.caution)
-        DetailList(title: nil) {
-            ForEach(Array(HelperPanel.schedules(settings).enumerated()), id: \.offset) { _, schedule in
-                let due = state.dueScans.contains(schedule.kind)
-                DetailRow(title: schedule.title,
-                          detail: schedule.timing.isOn ? Words.timing(schedule.timing)
-                              : "Wanted \(Words.every(schedule.timing.every)), and not scheduled",
-                          value: due ? "Due" : nil, valueColor: PanelLook.caution)
-            }
-        }
-        open("profiles")
     }
 }
