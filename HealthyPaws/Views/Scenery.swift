@@ -252,6 +252,6 @@ private struct TickBox: View {
         }
         .frame(width: 18, height: 18)
         .contentShape(shape)
-        .opacity(isEnabled ? 1 : 0.35)
+        .opacity(isEnabled ? 1 : state == .off ? 0.35 : 0.6)
     }
 }

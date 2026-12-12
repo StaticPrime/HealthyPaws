@@ -105,9 +105,8 @@ private struct ChooseScanView: View {
                 model.scan(.fullSystem)
             },
         ]
-        let colours: [TilePalette] = [.teal, .amber, .coral, .green, .orange]
-        for (index, profile) in model.settings.profiles.enumerated() {
-            kinds.append(Kind(id: profile.id.uuidString, symbol: "pawprint.fill", palette: colours[index % colours.count],
+        for profile in model.settings.profiles {
+            kinds.append(Kind(id: profile.id.uuidString, symbol: "slider.horizontal.3", palette: .teal,
                               title: profile.name, subtitle: when(profile)) { model.scan(profile: profile) })
         }
         return kinds
