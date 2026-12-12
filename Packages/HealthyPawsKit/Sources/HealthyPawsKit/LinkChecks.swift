@@ -7,6 +7,12 @@ public enum LinkChecks {
     /// The largest file checked, in a scan or for another app.
     public static let largestFile: Int64 = 500 * 1024 * 1024
 
+    /// Why HealthyPaws won't do something for an app, given where the two stand; nil when it will. The `healthypaws`
+    /// command only tries things out.
+    public static func refusal(for caller: LinkCaller, consent: LinkConsent) -> String? {
+        caller == .tool || consent.isOn == true ? nil : "Working with \(caller.name) is turned off in HealthyPaws."
+    }
+
     /// An app, or a file that can be run: what GuardDog can say something about.
     public static func isProgram(_ path: String) -> Bool {
         var info = stat()

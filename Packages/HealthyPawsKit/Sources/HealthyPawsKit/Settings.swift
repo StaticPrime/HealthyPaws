@@ -98,11 +98,14 @@ public struct PawsSettings: Codable, Sendable, Equatable {
         purpose == .phishing ? Self.phishingTypes : types(for: caller)
     }
 
-    /// The definition types that check what another app sends. The `healthypaws` command tries them all.
+    /// The definition types that check what another app sends. The `healthypaws` command tries them all. TidyPaws has no
+    /// column of its own: it only starts a Quick Scan, which is for Mac threats whoever starts it, and anything it sent
+    /// would be checked for those alone.
     public func types(for caller: LinkCaller) -> [SignatureType] {
         let chosen = switch caller {
         case .guardDog: guardDogTypes
         case .pMail: pMailTypes
+        case .tidyPaws: Set<SignatureType>()
         case .tool: Set(SignatureType.deepChoices)
         }
         return Self.withMac(chosen)

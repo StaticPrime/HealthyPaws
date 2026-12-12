@@ -26,13 +26,15 @@ enum Snapshots {
                 NSApp.appearance = NSAppearance(named: appearance)
                 for shot in shots where wanted?.contains(shot.name) != false {
                     let model = AppModel()
-                    // A linked shot is a Mac whose GuardDog can be asked.
+                    // A linked shot is a Mac whose GuardDog can be asked, with TidyPaws on it too.
                     var sample = shot.snapshot
-                    if shot.linked { sample.workingWith = [.guardDog, .pMail] }
+                    if shot.linked { sample.workingWith = [.guardDog, .pMail, .tidyPaws] }
                     model.show(sample: sample, dogHouse: dogHouse, history: history, macHealth: macHealth,
                                integrations: IntegrationsStatus(guardDogInstalled: true, guardDogLinked: shot.linked,
                                                                 pMailInstalled: true, pMailLinked: shot.linked,
-                                                                guardDogAsked: shot.linked ? Date() - 7200 : nil),
+                                                                guardDogAsked: shot.linked ? Date() - 7200 : nil,
+                                                                tidyPawsInstalled: shot.linked,
+                                                                tidyPawsAsked: shot.linked ? Date() - 600 : nil),
                                network: shot.linked ? network : nil)
                     model.healthPart = shot.part
                     model.page = shot.page

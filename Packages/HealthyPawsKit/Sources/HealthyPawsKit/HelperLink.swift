@@ -35,9 +35,9 @@ public enum HelperCommand: Codable, Sendable, Equatable {
     case macHealth, checkHealth
     /// Takes back a permission left over from an app that's gone. Only once the person has said so.
     case removePermission(client: String, access: PrivacyGrant.Access)
-    /// How GuardDog and PMail stand with HealthyPaws.
+    /// How GuardDog, PMail and TidyPaws stand with HealthyPaws.
     case integrations
-    /// Turns working with GuardDog or PMail on or off, in both.
+    /// Turns working with GuardDog, PMail or TidyPaws on or off, in both.
     case setIntegration(partner: LinkCaller, on: Bool)
     /// What GuardDog has seen the program of a finding do.
     case networkSummary(finding: UUID)
@@ -147,7 +147,7 @@ public struct HelperReply: Codable, Sendable {
     }
 }
 
-/// How GuardDog and PMail stand with HealthyPaws.
+/// How GuardDog, PMail and TidyPaws stand with HealthyPaws.
 public struct IntegrationsStatus: Codable, Sendable, Equatable {
     public var guardDogInstalled: Bool
     /// GuardDog answers HealthyPaws' questions: this version of it can work with HealthyPaws.
@@ -158,15 +158,23 @@ public struct IntegrationsStatus: Codable, Sendable, Equatable {
     /// When each last asked HealthyPaws to check something.
     public var guardDogAsked: Date?
     public var pMailAsked: Date?
+    // Added since, so optional: a window can still read an older Helper's answer. Nil from a Helper that doesn't know of
+    // TidyPaws, which can't work with it.
+    public var tidyPawsInstalled: Bool?
+    /// When TidyPaws last asked for a Quick Scan.
+    public var tidyPawsAsked: Date?
 
     public init(guardDogInstalled: Bool = false, guardDogLinked: Bool = false, pMailInstalled: Bool = false,
-                pMailLinked: Bool = false, guardDogAsked: Date? = nil, pMailAsked: Date? = nil) {
+                pMailLinked: Bool = false, guardDogAsked: Date? = nil, pMailAsked: Date? = nil,
+                tidyPawsInstalled: Bool? = nil, tidyPawsAsked: Date? = nil) {
         self.guardDogInstalled = guardDogInstalled
         self.guardDogLinked = guardDogLinked
         self.pMailInstalled = pMailInstalled
         self.pMailLinked = pMailLinked
         self.guardDogAsked = guardDogAsked
         self.pMailAsked = pMailAsked
+        self.tidyPawsInstalled = tidyPawsInstalled
+        self.tidyPawsAsked = tidyPawsAsked
     }
 }
 

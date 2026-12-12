@@ -137,6 +137,7 @@ struct LinkTests {
         func report(_: Data, reply: @escaping @Sendable (Data) -> Void) { reply(Data()) }
         func moveToDogHouse(_: Data, reply: @escaping @Sendable (Data) -> Void) { reply(Data()) }
         func markSafe(_: FileHandle, request _: Data, reply: @escaping @Sendable (Data) -> Void) { reply(Data()) }
+        func quickScan(_: Data, reply: @escaping @Sendable (Data) -> Void) { reply(Data()) }
     }
 
     @Test("Of two answers the later stands: catches an app turned off in one place staying on in the other")
@@ -169,4 +170,62 @@ struct LinkTests {
         #expect(kept.pMailTypes == [.documents] && kept.guardDogTypes == [.windows])
     }
 
+    @Test("TidyPaws' Quick Scan request survives the crossing, and is for Mac threats alone")
+    func quickScanRequest() {
+        let request = QuickScanRequest(caller: .tidyPaws)
+        #expect(PuggleLink.decode(QuickScanRequest.self, from: PuggleLink.encode(request)) == request)
+        #expect(PuggleLink.decode(QuickScanRequest.self, from: Data(#"{"caller":"tidyPaws"}"#.utf8)) == request)
+        #expect(PuggleLink.decode(QuickScanRequest.self, from: Data(#"{"caller":"nobody"}"#.utf8)) == nil)
+        // No column of its own on the Definitions page, and no more than a Quick Scan started here looks for.
+        let settings = PawsSettings()
+        #expect(settings.types(for: .tidyPaws) == [.mac])
+        #expect(settings.types(for: ScanRequest(kind: .quick)) == [.mac])
+    }
+
+    @Test("A status from a HealthyPaws before TidyPaws is still read, with nothing said of scans")
+    func olderStatus() throws {
+        let older = Data(#"{"version":"1.0.3","protectionOn":true,"isReady":true,"fullDiskAccess":true}"#.utf8)
+        let status = try #require(PuggleLink.decode(HealthyPawsStatus.self, from: older))
+        #expect(status.version == "1.0.3" && status.protectionOn && status.isReady && status.fullDiskAccess)
+        #expect(status.canQuickScan == nil && status.isScanning == nil && status.lastScan == nil && status.openThreats == nil)
+        let now = HealthyPawsStatus(version: "1.0.4", protectionOn: true, isReady: true, canQuickScan: true, isScanning: false,
+                                    lastScan: LinkScanSummary(name: "Quick Scan", finished: Date(timeIntervalSince1970: 100),
+                                                              threats: 2),
+                                    openThreats: 1)
+        #expect(PuggleLink.decode(HealthyPawsStatus.self, from: PuggleLink.encode(now)) == now)
+        // And the window still reads an older Helper's Integrations, without a TidyPaws row it can't fill.
+        let integrations = Data(#"{"guardDogInstalled":true,"guardDogLinked":false,"pMailInstalled":false}"#.utf8)
+        let read = try JSONDecoder().decode(IntegrationsStatus.self, from: integrations)
+        #expect(read.guardDogInstalled && read.tidyPawsInstalled == nil && read.tidyPawsAsked == nil)
+    }
+
+    @Test("TidyPaws' answer is merged like the others', the later standing, and kept under its name")
+    func tidyPawsConsent() throws {
+        let earlier = Date(timeIntervalSince1970: 100), later = Date(timeIntervalSince1970: 200)
+        let request = ConsentRequest(consent: LinkConsent(isOn: true, date: later, isAsking: true), caller: .tidyPaws)
+        let sent = try #require(PuggleLink.decode(ConsentRequest.self, from: PuggleLink.encode(request)))
+        #expect(sent == request)
+        let here = LinkConsent(isOn: false, date: earlier)
+        let merged = here.merged(with: sent.consent)
+        #expect(merged.isOn == true && merged.date == later)
+        // TidyPaws asking in its own window is nothing HealthyPaws has on its screen.
+        #expect(!merged.isAsking)
+        #expect(merged.merged(with: here) == merged)
+        // As HealthyPaws Helper keeps them between runs.
+        var links: [String: LinkConsent] = [LinkCaller.pMail.rawValue: LinkConsent(isOn: false, date: earlier)]
+        links[sent.caller.rawValue] = merged
+        let kept = try JSONDecoder().decode([String: LinkConsent].self, from: JSONEncoder().encode(links))
+        #expect(kept[LinkCaller.tidyPaws.rawValue] == merged && kept[LinkCaller.pMail.rawValue]?.isOn == false)
+    }
+
+    @Test("Nothing is done for TidyPaws, a Quick Scan included, until someone says yes")
+    func tidyPawsRefused() {
+        let off = "Working with TidyPaws is turned off in HealthyPaws."
+        #expect(LinkChecks.refusal(for: .tidyPaws, consent: LinkConsent()) == off)
+        #expect(LinkChecks.refusal(for: .tidyPaws, consent: LinkConsent(isOn: false, date: Date())) == off)
+        #expect(LinkChecks.refusal(for: .tidyPaws, consent: LinkConsent(isOn: true, date: Date())) == nil)
+        // A yes to another app is no yes to TidyPaws, and the command only tries things out.
+        #expect(LinkChecks.refusal(for: .pMail, consent: LinkConsent()) == "Working with PMail is turned off in HealthyPaws.")
+        #expect(LinkChecks.refusal(for: .tool, consent: LinkConsent()) == nil)
+    }
 }

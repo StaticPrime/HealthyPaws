@@ -335,11 +335,13 @@ enum HelperSelfTest {
         var moved: [DogHouseItem] = []
         var left: [Finding] = []
         var disks = 0
+        var told = 0
         core.onNotice = { notice in
             switch notice {
             case let .moved(items): moved += items
             case let .attention(findings, _): left += findings
             case .disk: disks += 1
+            case let .threats(count): told += count
             default: break
             }
         }
@@ -462,7 +464,25 @@ enum HelperSelfTest {
         let unread = "home/Library/Caches/Google/Chrome/Default/Cache/Cache_Data/fedcba9876543210_0"
         try write(unread, cacheEntry(marked))
         try write("home/Projects/elsewhere.sh", marked)
-        check(core.startScan(ScanRequest(kind: .quick)) == nil, "it starts")
+        // Started as TidyPaws starts it, on this pretend Mac: never before someone says yes, and then the window's own.
+        let tidyPaws = QuickScanRequest(caller: .tidyPaws)
+        let refused = core.linkQuickScan(tidyPaws)
+        check(refused.error == "Working with TidyPaws is turned off in HealthyPaws." && !core.isScanning,
+              "TidyPaws can't start one until someone says yes (\(refused.error ?? "started"))")
+        _ = core.linkConsent(ConsentRequest(consent: LinkConsent(isOn: true, date: Date()), caller: .tidyPaws))
+        let stale = core.linkConsent(ConsentRequest(consent: LinkConsent(isOn: false, date: Date() - 60), caller: .tidyPaws))
+        check(stale.isOn == true && core.snapshot.workingWith == [.tidyPaws],
+              "a yes given in TidyPaws counts here, and an earlier no doesn't undo it")
+        let state = try JSONDecoder().decode(HelperCore.Saved.self,
+                                             from: Data(contentsOf: core.folder.appendingPathComponent("State.json")))
+        check(state.links?[LinkCaller.tidyPaws.rawValue]?.isOn == true, "and it's kept")
+        let started = core.linkQuickScan(tidyPaws)
+        check(started.error == nil && core.isScanning && core.progress?.kind == .quick && core.linkStatus.isScanning == true,
+              "it starts when TidyPaws asks \(started.error ?? "")")
+        let running = core.progress?.id
+        let again = core.linkQuickScan(tidyPaws)
+        check(again.error == nil && core.progress?.id == running, "asked again, the scan under way goes on")
+        check(core.saved.linkAsked?[LinkCaller.tidyPaws.rawValue] != nil, "and asking is noted")
         let quick = try await finished(core)
         let flagged = Set(core.openFindings.map { String($0.path.dropFirst(area.path.count + 1)) })
         check(quick.outcome == .completed, "it completes (\(quick.outcome.rawValue) \(quick.message ?? ""))")
@@ -471,6 +491,14 @@ enum HelperSelfTest {
         }
         check(!flagged.contains("home/Projects/elsewhere.sh"), "and leaves what's outside the high-risk places")
         check(exists("home/.helper"), "a scan asks before moving anything")
+        check(quick.kind == .quick && !quick.deep && (try? core.store.lastCompleted([.quick]))?.id == quick.id
+              && told == quick.threats, "it's kept in History and told of as one started here (\(told) told)")
+        let status = core.linkStatus
+        check(status.canQuickScan == true && status.isScanning == false
+              && status.lastScan == LinkScanSummary(name: "Quick Scan", finished: quick.finishedAt - HelperCore.clockShift,
+                                                    threats: quick.threats)
+              && status.openThreats == core.openFindings.threats.count,
+              "TidyPaws is told how it went (\(status.lastScan?.threats ?? -1) threats, \(status.openThreats ?? -1) open)")
 
         print("A scheduled scan profile…")
         let time = Calendar.current.dateComponents([.hour, .minute], from: Date())

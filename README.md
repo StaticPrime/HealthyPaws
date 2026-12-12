@@ -61,15 +61,19 @@ macOS 14 or later.
 - **Home** asks for one scan at a time when it's due: a Quick Scan (daily) first, then a System Scan, then a Deep Scan.
   It offers any update too, and the definitions are brought up to date as the window opens.
 
-- **Works with GuardDog and PMail**, PuggleSoft's other apps, once you say yes. HealthyPaws looks for them each time it
-  starts, so one installed later is found without reinstalling anything, and asks until you answer. Say no and it
-  doesn't ask again; you can turn it on later in Settings ▸ Integrations. One answer covers both apps' sides, and turning it off in one turns it off in the other.
+- **Works with GuardDog, PMail and TidyPaws**, PuggleSoft's other apps, once you say yes. HealthyPaws looks for GuardDog
+  and PMail each time it starts, so one installed later is found without reinstalling anything, and asks until you
+  answer. Say no and it doesn't ask again; you can turn it on later in Settings ▸ Integrations. TidyPaws asks in its own
+  window instead. One answer covers both apps' sides, and turning it off in one turns it off in the other.
   - PMail can have attachments checked before they're opened or saved, and new mail checked for phishing, which looks
     for the definitions of scams that arrive by email and for links that don't go where they say.
   - GuardDog can send a program to be checked. HealthyPaws checks it and what starts it, keeps what GuardDog saw with
     anything it finds, and tells you.
   - HealthyPaws can ask GuardDog what a flagged program has been doing, and have it cut off from the internet if you
     say so.
+  - TidyPaws shows how HealthyPaws is protecting your Mac on its Tidy Up page, and can start a Quick Scan. It's the
+    same Quick Scan as HealthyPaws' own, for Mac threats only: the paw shows it, History keeps it, and you're told what
+    it finds.
   - You choose what's looked for in what GuardDog sends and in PMail's attachments, in a column for each on the
     Definitions page. Both start with every type ticked. Mac threats are always checked.
 
@@ -97,7 +101,7 @@ an app. "Look It Up Online" opens a web search for a threat's name in your brows
 HealthyPaws never opens your browsers' history, cookies, saved passwords, form data or sessions. For Mac Health it
 reads your browsers' lists of add-ons, and macOS's records of what apps have been allowed to do.
 
-What PMail and GuardDog ask through HealthyPaws Link, and what HealthyPaws asks GuardDog, stays on your Mac.
+What PMail, GuardDog and TidyPaws ask through HealthyPaws Link, and what HealthyPaws asks GuardDog, stays on your Mac.
 
 ## How it's put together
 
@@ -108,7 +112,7 @@ What PMail and GuardDog ask through HealthyPaws Link, and what HealthyPaws asks 
 | Scanner, Engine, Updater (`Scanner/`, `Engine/`, `Updater/`) | Sandboxed services. The Scanner (ClamAV) and the Engine (YARA-X) are handed open files and have no network. The Updater has the network and writes only the definitions. |
 | UpdateInstaller (`UpdateInstaller/`) | Installs a new version of HealthyPaws. |
 | `healthypaws` (`CommandLine/`) | Asks the Helper what GuardDog and PMail will, to try the Link with. It's in `HealthyPaws.app/Contents/Helpers`. |
-| `Packages/HealthyPawsKit/` | What they share. [PuggleLink.swift](Packages/HealthyPawsKit/Sources/PuggleLink/PuggleLink.swift) is the Link, which GuardDog and PMail keep a copy of. |
+| `Packages/HealthyPawsKit/` | What they share. [PuggleLink.swift](Packages/HealthyPawsKit/Sources/PuggleLink/PuggleLink.swift) is the Link, which GuardDog, PMail and TidyPaws keep a copy of. |
 
 ## Building
 

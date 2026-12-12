@@ -3,8 +3,8 @@ import HealthyPawsKit
 import PawsWire
 import PuggleLink
 
-/// HealthyPaws Link: listens for GuardDog, PMail and the `healthypaws` command, each signed by the same team, and no one
-/// else. What they ask is in `HelperCore+Link`.
+/// HealthyPaws Link: listens for GuardDog, PMail, TidyPaws and the `healthypaws` command, each signed by the same team,
+/// and no one else. What they ask is in `HelperCore+Link`.
 @MainActor
 final class LinkServer: NSObject, NSXPCListenerDelegate {
     private nonisolated let core: HelperCore
@@ -83,6 +83,13 @@ final class LinkServer: NSObject, NSXPCListenerDelegate {
             }
             let passed = Passed(file)
             Task { @MainActor [core] in reply(PuggleLink.encode(await core.linkMarkSafe(passed.file, request))) }
+        }
+
+        func quickScan(_ request: Data, reply: @escaping @Sendable (Data) -> Void) {
+            guard let request = PuggleLink.decode(QuickScanRequest.self, from: request) else {
+                return reply(PuggleLink.encode(LinkAnswer(error: Self.notUnderstood)))
+            }
+            Task { @MainActor [core] in reply(PuggleLink.encode(core.linkQuickScan(request))) }
         }
 
         private static let notUnderstood = "HealthyPaws didn’t understand that. Update HealthyPaws."

@@ -2,7 +2,7 @@ import HealthyPawsKit
 import PuggleLink
 import SwiftUI
 
-/// Settings ▸ Integrations: how GuardDog and PMail stand with HealthyPaws.
+/// Settings ▸ Integrations: how GuardDog, PMail and TidyPaws stand with HealthyPaws.
 struct IntegrationsView: View {
     let model: AppModel
 
@@ -33,9 +33,24 @@ struct IntegrationsView: View {
                     }
                     if let asked = status.pMailAsked { last(asked) }
                 }
+                // A Helper from before TidyPaws doesn't say, and can't work with it.
+                if let installed = status.tidyPawsInstalled {
+                    Section("TidyPaws") {
+                        if !installed {
+                            row("Not installed", "circle.dashed",
+                                "TidyPaws can show how HealthyPaws is protecting your Mac on its Tidy Up page, and start "
+                                    + "a Quick Scan.")
+                        } else {
+                            toggle(.tidyPaws, "TidyPaws shows how HealthyPaws is protecting your Mac on its Tidy Up page, "
+                                + "and can start a Quick Scan.")
+                        }
+                        if let asked = status.tidyPawsAsked { last(asked) }
+                    }
+                }
                 Section {
-                    Text("Turning one off here turns it off in that app too. What they send is checked with the types "
-                        + "ticked for them on the Definitions page, and none of it leaves your Mac.")
+                    Text("Turning one off here turns it off in that app too. What GuardDog and PMail send is checked "
+                        + "with the types ticked for them on the Definitions page, and a Quick Scan TidyPaws starts looks "
+                        + "for Mac threats, as one started here does. None of it leaves your Mac.")
                         .font(.caption).foregroundStyle(Theme.textSecondary)
                 }
             } else {

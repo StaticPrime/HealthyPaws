@@ -3,7 +3,7 @@ import HealthyPawsKit
 import PawsWire
 import PuggleLink
 
-/// What GuardDog, PMail and the `healthypaws` command ask of HealthyPaws, and what it asks GuardDog.
+/// What GuardDog, PMail, TidyPaws and the `healthypaws` command ask of HealthyPaws, and what it asks GuardDog.
 extension HelperCore {
     /// A threat found in a file another app had checked, kept so it can be moved if that's asked.
     nonisolated struct LinkFound: Sendable {
@@ -20,15 +20,21 @@ extension HelperCore {
     private static let reportID = UUID(uuidString: "50415753-0000-0000-0000-000000000004")!
     private static let mostRemembered = 100
 
+    /// Asked often, so it's made of what's already at hand: the last scan and what's open are read as History changes.
     var linkStatus: HealthyPawsStatus {
         HealthyPawsStatus(version: version, protectionOn: settings.protectsAutomatically && protector?.isOn == true,
                           isReady: saved.definitions.isReady, definitionsDate: saved.definitions.versions?.built,
-                          definitionsCheckedAt: saved.definitions.lastSucceeded, fullDiskAccess: hasFullDiskAccess)
+                          definitionsCheckedAt: saved.definitions.lastSucceeded, fullDiskAccess: hasFullDiskAccess,
+                          canQuickScan: true, isScanning: isScanning,
+                          lastScan: lastScan.map {
+                              LinkScanSummary(name: $0.title, finished: $0.finishedAt - Self.clockShift, threats: $0.threats)
+                          },
+                          openThreats: openFindings.threats.count)
     }
 
     // MARK: Working together
 
-    /// Where HealthyPaws stands with GuardDog or PMail.
+    /// Where HealthyPaws stands with another app.
     func consent(with partner: LinkCaller) -> LinkConsent {
         var consent = saved.links?[partner.rawValue] ?? LinkConsent()
         consent.isAsking = asking.contains(partner)
@@ -70,7 +76,8 @@ extension HelperCore {
     }
 
     /// As HealthyPaws starts, which it does after every update, and each time it's opened: finds the apps it can work
-    /// with, takes an answer given there, and asks about any nobody has answered for.
+    /// with, takes an answer given there, and asks about any nobody has answered for. TidyPaws asks in its own window, and
+    /// its answer comes through `linkConsent`: HealthyPaws never asks about it.
     func lookForPartners() {
         Task { await syncWithGuardDog(mayAsk: true) }
         // Not while PMail is asking the same thing.
@@ -104,10 +111,9 @@ extension HelperCore {
         NSWorkspace.shared.urlForApplication(withBundleIdentifier: identifier) != nil
     }
 
-    /// Why HealthyPaws won't do something for an app; nil when it will. The `healthypaws` command only tries things out.
+    /// Why HealthyPaws won't do something for an app; nil when it will.
     private func refusal(for caller: LinkCaller) -> String? {
-        caller == .tool || consent(with: caller).isOn == true ? nil
-            : "Working with \(caller.name) is turned off in HealthyPaws."
+        LinkChecks.refusal(for: caller, consent: consent(with: caller))
     }
 
     // MARK: Checking for another app
@@ -178,6 +184,18 @@ extension HelperCore {
         }.value
         reload()
         return LinkAnswer(error: problem)
+    }
+
+    // MARK: Scanning for another app
+
+    /// Starts the Quick Scan the window and the menu bar start, so it's shown, kept in History and told of as if it had
+    /// been started here, for Mac threats alone. Answered as it starts. With a scan of any kind under way, nothing more
+    /// is started, and that's no problem: there's one going.
+    func linkQuickScan(_ request: QuickScanRequest) -> LinkAnswer {
+        if let why = refusal(for: request.caller) { return LinkAnswer(error: why) }
+        heard(from: request.caller)
+        guard !isScanning else { return LinkAnswer() }
+        return LinkAnswer(error: startScan(ScanRequest(kind: .quick)))
     }
 
     private func heard(from caller: LinkCaller) {
@@ -377,6 +395,8 @@ extension HelperCore {
                                         pMailAsked: saved.linkAsked?[LinkCaller.pMail.rawValue])
         status.guardDogLinked = await syncWithGuardDog(mayAsk: false)
         status.pMailLinked = pMailCanLink
+        status.tidyPawsInstalled = installed(PuggleLink.tidyPawsApp)
+        status.tidyPawsAsked = saved.linkAsked?[LinkCaller.tidyPaws.rawValue]
         return status
     }
 }

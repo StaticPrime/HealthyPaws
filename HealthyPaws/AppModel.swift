@@ -78,7 +78,7 @@ final class AppModel {
     /// The left-over permission being asked about, and the one being removed.
     var askingToRemove: PrivacyGrant?
     private(set) var removing: PrivacyGrant.ID?
-    /// How GuardDog and PMail stand with HealthyPaws, once asked.
+    /// How GuardDog, PMail and TidyPaws stand with HealthyPaws, once asked.
     private(set) var integrations: IntegrationsStatus?
     @ObservationIgnored private var sampleNetwork: NetworkSummary?
     private(set) var helper = HelperRegistration.State.enabled
@@ -251,8 +251,7 @@ final class AppModel {
         }
     }
 
-    /// How GuardDog and PMail stand: asked when it's wanted, as the answer takes asking GuardDog.
-    /// Whether the person said yes to GuardDog or PMail.
+    /// Whether the person said yes to GuardDog, PMail or TidyPaws.
     func worksWith(_ partner: LinkCaller) -> Bool { snapshot?.workingWith?.contains(partner) == true }
 
     /// Turns working with one of them on or off, in both.
@@ -260,6 +259,7 @@ final class AppModel {
         perform(.setIntegration(partner: partner, on: on))
     }
 
+    /// How the other apps stand: asked when it's wanted, as the answer takes asking GuardDog.
     func loadIntegrations() async {
         guard !isSample, let status = await connection.send(.integrations)?.integrations else { return }
         integrations = status

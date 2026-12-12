@@ -53,6 +53,8 @@ final class HelperCore {
     private(set) var lastSystemScan: Date?
     private(set) var lastFullScan: Date?
     private(set) var lastQuickScan: Date?
+    /// The last scan of any kind that ran to the end, which other apps are told of.
+    private(set) var lastScan: ScanRecord?
     private(set) var hasFullDiskAccess = false
     var updateAvailable: String? { didSet { changed() } }
     /// How automatic protection stands, and the most pressing reminder.
@@ -176,6 +178,7 @@ final class HelperCore {
         lastSystemScan = (try? store.lastCompleted([.system, .fullSystem]))?.finishedAt
         lastFullScan = (try? store.lastCompleted([.fullSystem]))?.finishedAt
         lastQuickScan = (try? store.lastCompleted([.quick]))?.finishedAt
+        lastScan = try? store.lastCompleted(ScanKind.allCases)
         if counting { revision += 1 }
         changed()
     }
@@ -191,7 +194,7 @@ final class HelperCore {
         snapshot.protection = protection
         snapshot.urgency = urgency
         snapshot.macHealth = healthSummary
-        snapshot.workingWith = [LinkCaller.guardDog, .pMail].filter { consent(with: $0).isOn == true }
+        snapshot.workingWith = [LinkCaller.guardDog, .pMail, .tidyPaws].filter { consent(with: $0).isOn == true }
         return snapshot
     }
 
