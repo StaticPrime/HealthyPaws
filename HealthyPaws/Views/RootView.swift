@@ -4,42 +4,25 @@ import SwiftUI
 struct RootView: View {
     @Bindable var model: AppModel
     @Environment(\.openSettings) private var openSettings
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        NavigationSplitView {
-            List(selection: Binding(get: { Optional(model.page) }, set: { model.page = $0 ?? .home })) {
-                ForEach(AppModel.Page.allCases) { page in
-                    Label(page.title, systemImage: page.symbol)
-                        .badge(badge(page))
-                        .tag(page)
-                }
-            }
-            .navigationSplitViewColumnWidth(min: 170, ideal: 190, max: 260)
-        } detail: {
-            VStack(spacing: 0) {
+        HStack(spacing: 0) {
+            Sidebar(model: model)
+            VStack(spacing: 8) {
                 HelperBanner(model: model)
                 // Home says so itself.
                 if model.page != .home { UpdateBanner(model: model) }
                 page
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            .glassBackdrop()
-            .navigationTitle(model.page.title)
-            .toolbar {
-                ToolbarItemGroup(placement: .primaryAction) {
-                    Button { model.scan(.quick) } label: { Label("Quick Scan", systemImage: "bolt") }
-                        .labelStyle(.titleAndIcon)
-                        .help("Check where malware usually lands")
-                        .disabled(busy)
-                    Button { model.chooseFiles() } label: { Label("Scan Files", systemImage: "doc.badge.plus") }
-                        .labelStyle(.titleAndIcon)
-                        .help("Choose files and folders to check")
-                        .disabled(busy)
-                }
-            }
         }
-        .frame(minWidth: 860, minHeight: 600)
-        .tint(Theme.accent)
+        .background { SceneBackdrop(page: model.page) }
+        // The backdrops are dark whatever the Mac's look; the sheets below still follow it.
+        .environment(\.colorScheme, .dark)
+        .frame(minWidth: 1000, minHeight: 640)
+        .tint(Theme.tint)
+        .animation(reduceMotion ? nil : .smooth(duration: 0.35), value: model.page)
         .sheet(isPresented: $model.showsFullDiskAccess) { FullDiskAccessView(model: model) }
         .sheet(item: $model.editing) { draft in ScanEditor(model: model, draft: draft) }
         .sheet(isPresented: Binding(get: { model.updater.stage != .idle }, set: { if !$0 { model.updater.cancel() } })) {
@@ -57,9 +40,6 @@ struct RootView: View {
         }
     }
 
-    /// Whether there's no starting a scan just now.
-    private var busy: Bool { model.snapshot == nil || model.snapshot?.scan != nil }
-
     @ViewBuilder private var page: some View {
         switch model.page {
         case .home: HomeView(model: model)
@@ -70,15 +50,6 @@ struct RootView: View {
         case .dogHouse: DogHouseView(model: model)
         case .history: HistoryView(model: model)
         case .definitions: DefinitionsView(model: model)
-        }
-    }
-
-    private func badge(_ page: AppModel.Page) -> Int {
-        switch page {
-        case .scan: model.openFindings.threats.count
-        case .macHealth: model.snapshot?.macHealth?.warnings ?? 0
-        case .dogHouse: model.snapshot?.dogHouseCount ?? 0
-        default: 0
         }
     }
 }
@@ -92,48 +63,17 @@ private struct HelperBanner: View {
         case .enabled:
             EmptyView()
         case .needsApproval:
-            banner("HealthyPaws Helper is switched off in System Settings ▸ General ▸ Login Items & Extensions, so HealthyPaws can’t scan.") {
+            BackdropNote(symbol: "exclamationmark.triangle.fill",
+                         text: "HealthyPaws Helper is switched off in System Settings ▸ General ▸ Login Items & Extensions, so HealthyPaws can’t scan.") {
                 Button("Open Login Items") { HelperRegistration.openLoginItemsSettings() }
+                    .buttonStyle(PillButtonStyle())
             }
+            .padding(.horizontal, 24)
+            .padding(.top, 10)
         case let .failed(reason):
-            banner("HealthyPaws Helper couldn’t be set up: \(reason)") { EmptyView() }
+            BackdropNote(symbol: "exclamationmark.triangle.fill", text: "HealthyPaws Helper couldn’t be set up: \(reason)")
+                .padding(.horizontal, 24)
+                .padding(.top, 10)
         }
-    }
-
-    private func banner(_ text: String, @ViewBuilder button: () -> some View) -> some View {
-        HStack(spacing: 12) {
-            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Theme.caution)
-            Text(text)
-            Spacer()
-            button()
-        }
-        .padding(12)
-        .background(Theme.caution.opacity(0.12))
-    }
-}
-
-/// A panel that things sit on.
-struct Card<Content: View>: View {
-    @ViewBuilder var content: Content
-
-    var body: some View {
-        content
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(16)
-            .glassPanel()
-    }
-}
-
-/// The HealthyPaws pug.
-struct Pug: View {
-    var size: CGFloat
-
-    var body: some View {
-        Image("Pug")
-            .resizable()
-            .interpolation(.high)
-            .scaledToFit()
-            .frame(width: size, height: size)
-            .accessibilityHidden(true)
     }
 }

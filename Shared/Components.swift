@@ -7,8 +7,20 @@ struct HealthBadge: View {
     let health: Health
     var size: CGFloat = 56
 
-    private var symbol: String {
-        switch health {
+    var body: some View {
+        Image(systemName: health.symbol)
+            .font(.system(size: size * 0.42, weight: .semibold))
+            .foregroundStyle(Theme.colour(health.mood))
+            .frame(width: size, height: size)
+            .background(Circle().fill(Theme.colour(health.mood).opacity(0.14)))
+            .accessibilityHidden(true)
+    }
+}
+
+extension Health {
+    /// The symbol for how the Mac stands, for a badge or an icon tile.
+    var symbol: String {
+        switch self {
         case .threats: "exclamationmark.triangle.fill"
         case .scanning: "pawprint.fill"
         case .needsDefinitions, .updatingDefinitions, .appUpdate: "arrow.down.circle.fill"
@@ -17,15 +29,6 @@ struct HealthBadge: View {
         case .protectionOff: "shield.slash.fill"
         case .healthy: "checkmark"
         }
-    }
-
-    var body: some View {
-        Image(systemName: symbol)
-            .font(.system(size: size * 0.42, weight: .semibold))
-            .foregroundStyle(Theme.colour(health.mood))
-            .frame(width: size, height: size)
-            .background(Circle().fill(Theme.colour(health.mood).opacity(0.14)))
-            .accessibilityHidden(true)
     }
 }
 

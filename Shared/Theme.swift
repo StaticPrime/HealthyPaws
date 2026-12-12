@@ -2,8 +2,9 @@ import AppKit
 import HealthyPawsKit
 import SwiftUI
 
-/// HealthyPaws' colours, each with a light and a dark version. The windows are standard macOS windows; these are what
-/// HealthyPaws adds: its green, the panels things sit on, and a colour for how the Mac stands.
+/// HealthyPaws' colours, each with a light and a dark version. Settings and the sheets are standard macOS windows; these
+/// are what HealthyPaws adds: its green, the panels things sit on, a colour for how the Mac stands, and the deep
+/// backdrops the window's pages sit on.
 enum Theme {
     nonisolated static func dynamic(light: UInt32, dark: UInt32) -> Color {
         Color(nsColor: dynamicNS(light: light, dark: dark))
@@ -16,9 +17,9 @@ enum Theme {
         }
     }
 
-    nonisolated static func hex(_ value: UInt32) -> NSColor {
+    nonisolated static func hex(_ value: UInt32, alpha: CGFloat = 1) -> NSColor {
         NSColor(srgbRed: CGFloat((value >> 16) & 0xFF) / 255, green: CGFloat((value >> 8) & 0xFF) / 255,
-                blue: CGFloat(value & 0xFF) / 255, alpha: 1)
+                blue: CGFloat(value & 0xFF) / 255, alpha: alpha)
     }
 
     static let canvas = dynamic(light: 0xF4F7F3, dark: 0x1B1D1B)
@@ -32,6 +33,9 @@ enum Theme {
     static let accent = dynamic(light: 0x1B9202, dark: 0x6FD655)
     /// The green for words and filled buttons: dark enough to read in light, light enough in dark.
     static let accentText = dynamic(light: 0x136609, dark: 0x8FE07A)
+    /// The window's tint, which its controls are filled with and white words and ticks are written on: 7.2:1 in light,
+    /// 4.7:1 in dark, and 3.2:1 against a dark panel.
+    static let tint = dynamic(light: 0x136609, dark: 0x23861A)
     static let caution = dynamic(light: 0x945300, dark: 0xF6C26B)
     static let alarm = dynamic(light: 0xBC201E, dark: 0xF28B82)
     static let alarmNS = dynamicNS(light: 0xBC201E, dark: 0xF28B82)
@@ -46,4 +50,59 @@ enum Theme {
         case .alarm: alarm
         }
     }
+
+    // MARK: The window's backdrops
+
+    // Each page of the window sits on a deep gradient of its own, the same in light and dark. On the lightest parts, the
+    // top corner and the middle of the glow, and on a card there (white at 0.08 over it), white words read at 5.6:1 or
+    // better and the softer white at 4.8:1.
+
+    /// Home: a deep green.
+    static let homeTop = Color(nsColor: hex(0x2E5A2A))
+    static let homeBottom = Color(nsColor: hex(0x0C1F0B))
+    /// Scan: a deep teal.
+    static let scanTop = Color(nsColor: hex(0x0F6452))
+    static let scanBottom = Color(nsColor: hex(0x052620))
+    /// Mac Health: a deep berry.
+    static let macHealthTop = Color(nsColor: hex(0x7A1E45))
+    static let macHealthBottom = Color(nsColor: hex(0x290818))
+    /// Profiles: a deep slate.
+    static let profilesTop = Color(nsColor: hex(0x34485C))
+    static let profilesBottom = Color(nsColor: hex(0x101820))
+    /// Dog House: a deep amber-brown.
+    static let dogHouseTop = Color(nsColor: hex(0x7A3E12))
+    static let dogHouseBottom = Color(nsColor: hex(0x2B1205))
+    /// History: a deep blue-teal.
+    static let historyTop = Color(nsColor: hex(0x0E5566))
+    static let historyBottom = Color(nsColor: hex(0x06232B))
+    /// Statistics: a deep indigo.
+    static let statisticsTop = Color(nsColor: hex(0x2F3F8F))
+    static let statisticsBottom = Color(nsColor: hex(0x0C1233))
+    /// Definitions: a deep violet.
+    static let definitionsTop = Color(nsColor: hex(0x41307E))
+    static let definitionsBottom = Color(nsColor: hex(0x140D2B))
+    /// The light behind the pictures: HealthyPaws' green.
+    static let glow = Color(nsColor: hex(0x6FD655))
+
+    /// What a white paw button's words are written in (17:1 on it), and its paw (7.2:1).
+    static let pawInk = Color(nsColor: hex(0x0C1F0B))
+    static let pawPrint = Color(nsColor: hex(0x136609))
+    /// A green paw button, top to bottom: white words on it read at 4.7:1 or better.
+    static let buttonTop = Color(nsColor: hex(0x23861A))
+    static let buttonBottom = Color(nsColor: hex(0x136609))
+
+    /// Words on a backdrop.
+    static let onBackdrop = Color.white
+    static let onBackdropSecondary = Color.white.opacity(0.88)
+    /// What cards on a backdrop are filled with.
+    static let cardFill = Color.white.opacity(0.08)
+    /// HealthyPaws' green for words on any backdrop or a card on it (4.6:1 or better).
+    static let onBackdropAccent = Color(nsColor: hex(0xC0F7AC))
+    /// Something that needs attention, on any backdrop (4.8:1 or better) or a dark note (5.9:1). On a card only on
+    /// Mac Health's, Profiles', Dog House's, Statistics' and Definitions' (4.6:1 or better): Home's, Scan's and
+    /// History's are too light.
+    static let onBackdropCaution = Color(nsColor: hex(0xFFD48A))
+    /// The symbol beside something that needs putting right soon, on a backdrop or a card on it (3:1 or better). Never
+    /// for words: they stay white.
+    static let onBackdropAlarm = Color(nsColor: hex(0xFFA99E))
 }

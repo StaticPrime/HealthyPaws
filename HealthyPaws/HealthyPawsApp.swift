@@ -10,7 +10,9 @@ struct HealthyPawsApp: App {
         Window("HealthyPaws", id: "main") {
             RootView(model: delegate.model)
         }
-        .defaultSize(width: 980, height: 780)
+        .windowStyle(.hiddenTitleBar)
+        .windowResizability(.contentMinSize)
+        .defaultSize(width: 1140, height: 780)
         .commands {
             CommandGroup(replacing: .appInfo) {
                 Button("About HealthyPaws") { AboutWindowController.show() }
