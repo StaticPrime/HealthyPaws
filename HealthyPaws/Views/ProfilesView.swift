@@ -9,35 +9,44 @@ struct ProfilesView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 14) {
+                PageTitle("Profiles")
                 if model.snapshot != nil {
-                    Text("Built in").font(.headline)
+                    heading("Built in")
                     quick
-                    builtIn(.system, "Your whole Mac and attached disks", "desktopcomputer", model.settings.systemTypes,
-                            model.settings.systemTiming)
-                    builtIn(.fullSystem, "Your whole Mac, with the most definitions", "scope", model.settings.deepTypes,
-                            model.settings.deepTiming)
+                    builtIn(.system, "Your whole Mac and attached disks", "desktopcomputer", .blue,
+                            model.settings.systemTypes, model.settings.systemTiming)
+                    builtIn(.fullSystem, "Your whole Mac, with the most definitions", "scope", .violet,
+                            model.settings.deepTypes, model.settings.deepTiming)
                     HStack {
-                        Text("Yours").font(.headline)
+                        heading("Yours")
                         Spacer()
                         Button("New Profile…") { model.newProfile() }
+                            .buttonStyle(PillButtonStyle())
                     }
-                    .padding(.top, 10)
+                    .padding(.top, 12)
                     if model.settings.profiles.isEmpty {
-                        Card {
-                            Text("Make a profile to check what you choose, when you choose, for what you choose.")
-                                .foregroundStyle(Theme.textSecondary)
-                        }
+                        Text("Make a profile to check what you choose, when you choose, for what you choose.")
+                            .foregroundStyle(Theme.onBackdropSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(20)
+                            .backdropCard(radius: 18)
                     }
                     ForEach(model.settings.profiles) { own($0) }
                 } else {
-                    ProgressView("Waking HealthyPaws Helper…")
-                        .frame(maxWidth: .infinity)
-                        .padding(.top, 120)
+                    VStack(spacing: 14) {
+                        ProgressView().controlSize(.large)
+                        Text("Waking HealthyPaws Helper…").font(.title3).foregroundStyle(Theme.onBackdropSecondary)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 100)
                 }
             }
-            .padding(28)
-            .frame(maxWidth: 760)
+            .padding(.horizontal, 36)
+            .padding(.top, 22)
+            .padding(.bottom, 30)
+            .frame(maxWidth: 940)
             .frame(maxWidth: .infinity)
         }
         .confirmationDialog("Delete “\(deleting?.name ?? "")”?",
@@ -52,22 +61,31 @@ struct ProfilesView: View {
 
     private var busy: Bool { model.snapshot?.scan != nil }
 
+    private func heading(_ title: String) -> some View {
+        Text(title)
+            .font(.title3.weight(.semibold))
+            .foregroundStyle(Theme.onBackdrop)
+            .accessibilityAddTraits(.isHeader)
+    }
+
     private var quick: some View {
-        row("bolt", "Quick Scan", ["Where malware usually lands, starts from and hides", "Mac threats only, so it stays quick"]) {
+        row("bolt.fill", .green, "Quick Scan",
+            ["Where malware usually lands, starts from and hides", "Mac threats only, so it stays quick"]) {
             Button("Run") { model.scan(.quick) }.disabled(busy)
         }
     }
 
-    private func builtIn(_ kind: ScanKind, _ what: String, _ symbol: String, _ types: Set<SignatureType>,
-                         _ timing: ScanTiming) -> some View {
-        row(symbol, kind.title, [what, Self.checks(types), Self.when(timing, or: "wanted \(Words.every(timing.every))")]) {
+    private func builtIn(_ kind: ScanKind, _ what: String, _ symbol: String, _ palette: TilePalette,
+                         _ types: Set<SignatureType>, _ timing: ScanTiming) -> some View {
+        row(symbol, palette, kind.title,
+            [what, Self.checks(types), Self.when(timing, or: "wanted \(Words.every(timing.every))")]) {
             Button("Edit…") { model.edit(kind) }
             Button("Run") { model.scan(kind) }.disabled(busy)
         }
     }
 
     private func own(_ profile: ScanProfile) -> some View {
-        row("slider.horizontal.3", profile.name,
+        row("slider.horizontal.3", .teal, profile.name,
             [Self.what(profile), Self.checks(profile.types), Self.when(profile.timing, or: "run when you choose")]) {
             Button { deleting = profile } label: { Image(systemName: "trash") }
                 .accessibilityLabel("Delete \(profile.name)")
@@ -76,26 +94,26 @@ struct ProfilesView: View {
         }
     }
 
-    private func row(_ symbol: String, _ title: String, _ lines: [String],
+    /// A scan's card: its tile, its name, what it checks, what for and when, and its buttons as frosted pills.
+    private func row(_ symbol: String, _ palette: TilePalette, _ title: String, _ lines: [String],
                      @ViewBuilder buttons: () -> some View) -> some View {
-        Card {
-            HStack(spacing: 14) {
-                Image(systemName: symbol)
-                    .font(.title2)
-                    .foregroundStyle(Theme.accent)
-                    .frame(width: 28)
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(title).font(.title3.weight(.semibold))
-                    ForEach(lines, id: \.self) { line in
-                        Text(line).font(.caption).foregroundStyle(Theme.textSecondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
+        HStack(alignment: .center, spacing: 14) {
+            IconTile(symbol: symbol, palette: palette, size: 40)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title).font(.headline).foregroundStyle(Theme.onBackdrop)
+                ForEach(lines, id: \.self) { line in
+                    Text(line).font(.callout).foregroundStyle(Theme.onBackdropSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-                Spacer(minLength: 0)
-                buttons()
             }
+            Spacer(minLength: 8)
+            HStack(spacing: 8) { buttons() }
+                .buttonStyle(PillButtonStyle())
+                .fixedSize()
         }
+        .padding(18)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .backdropCard(radius: 18)
         .accessibilityElement(children: .contain)
     }
 
@@ -125,7 +143,9 @@ struct ProfilesView: View {
     }
 }
 
-/// Changes what a scan checks, what for and when. The built-in scans always go through the whole Mac.
+/// Changes what a scan checks, what for and when. The built-in scans always go through the whole Mac. It follows the
+/// Mac's light or dark look: Save is a deep green that its white words read on at 5.5:1 or better as macOS draws it, the
+/// switches are filled with the window's tint, and the other buttons are written in the green for words (5:1 or better).
 struct ScanEditor: View {
     let model: AppModel
     @State var draft: ScanDraft
@@ -137,8 +157,11 @@ struct ScanEditor: View {
             && (draft.profile.target != .chosen || !draft.profile.paths.isEmpty)
     }
 
+    private var title: String { isOwn ? (draft.isNew ? "New Profile" : "Edit Profile") : draft.profile.name }
+
     var body: some View {
         VStack(spacing: 0) {
+            header
             Form {
                 if isOwn {
                     Section {
@@ -154,17 +177,39 @@ struct ScanEditor: View {
             Divider()
             HStack {
                 Spacer()
-                Button("Cancel") { model.editing = nil }.keyboardShortcut(.cancelAction)
+                Button("Cancel") { model.editing = nil }
+                    .keyboardShortcut(.cancelAction)
+                    .tint(Theme.accentText)
                 Button("Save") { model.save(draft) }
                     .glassButton(prominent: true)
+                    .tint(Theme.buttonBottom)
                     .keyboardShortcut(.defaultAction)
                     .disabled(!isReady)
             }
             .padding(14)
         }
         .frame(width: 540, height: 620)
-        .tint(Theme.accent)
-        .navigationTitle(isOwn ? (draft.isNew ? "New Profile" : "Edit Profile") : draft.profile.name)
+        .tint(Theme.tint)
+        .navigationTitle(title)
+    }
+
+    /// The scan's tile and name, which a sheet has no title bar to show.
+    private var header: some View {
+        let (symbol, palette): (String, TilePalette) = switch draft.subject {
+        case .system: ("desktopcomputer", .blue)
+        case .deep: ("scope", .violet)
+        case .profile: ("slider.horizontal.3", .teal)
+        }
+        return HStack(spacing: 12) {
+            IconTile(symbol: symbol, palette: palette, size: 36)
+            Text(title)
+                .font(.system(size: 22, weight: .bold, design: .rounded))
+                .lineLimit(1)
+                .accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 24)
+        .padding(.top, 20)
     }
 
     private var what: some View {
@@ -183,10 +228,12 @@ struct ScanEditor: View {
                         Spacer()
                         Button { draft.profile.paths.removeAll { $0 == path } } label: { Image(systemName: "minus.circle") }
                             .buttonStyle(.borderless)
+                            .tint(Theme.accentText)
                             .accessibilityLabel("Remove \(Words.path(path))")
                     }
                 }
                 Button("Add Files, Folders or Disks…") { choose() }
+                    .tint(Theme.accentText)
             }
         }
     }
@@ -199,7 +246,7 @@ struct ScanEditor: View {
                     if on { draft.profile.types.insert(type) } else { draft.profile.types.remove(type) }
                 })) {
                     Text(type.title)
-                    Text(type.explanation)
+                    Text(type.explanation).foregroundStyle(Theme.textSecondary)
                 }
             }
         } header: {
@@ -210,6 +257,7 @@ struct ScanEditor: View {
                 Button("None") { draft.profile.types = [] }
             }
             .controlSize(.small)
+            .tint(Theme.accentText)
         }
     }
 

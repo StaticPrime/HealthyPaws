@@ -9,52 +9,70 @@ struct DefinitionsView: View {
 
     var body: some View {
         ScrollView {
-            VStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 14) {
+                PageTitle("Definitions")
                 if let snapshot = model.snapshot {
                     UpToDateReader(model: model) { status(snapshot.definitions, upToDate: $0) }
                     types(snapshot.definitions)
                     community(snapshot.definitions)
                 } else {
-                    ProgressView("Waking HealthyPaws Helper…")
-                        .padding(.top, 120)
+                    VStack(spacing: 14) {
+                        ProgressView().controlSize(.large)
+                        Text("Waking HealthyPaws Helper…").font(.title3).foregroundStyle(Theme.onBackdropSecondary)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 100)
                 }
             }
-            .padding(28)
-            .frame(maxWidth: 760)
+            .padding(.horizontal, 36)
+            .padding(.top, 22)
+            .padding(.bottom, 30)
+            .frame(maxWidth: 940)
             .frame(maxWidth: .infinity)
         }
+        .defaultScrollAnchor(pictureAnchor)
     }
 
+    /// Where the page opens scrolled to: at the top, but for `-HPSnapshots`, the picture of the community rules opens
+    /// at the foot, where their card is.
+    private var pictureAnchor: UnitPoint? {
+        #if DEBUG
+        if Snapshots.isWanted, model.settings.usesCommunityRules { return .bottom }
+        #endif
+        return nil
+    }
+
+    /// How fresh they are, with Update Now as the paw button when they could be fresher.
     private func status(_ definitions: DefinitionsStatus, upToDate: Bool) -> some View {
-        Card {
-            HStack(spacing: 14) {
-                Image(systemName: definitions.error != nil ? "exclamationmark.triangle"
-                      : definitions.isReady ? "checkmark.circle" : "arrow.down.circle")
-                    .font(.largeTitle)
-                    .foregroundStyle(definitions.error != nil ? Theme.caution : Theme.accent)
-                    .accessibilityHidden(true)
+        let updating = definitions.isUpdating || model.isUpdatingNow
+        return Card {
+            HStack(alignment: .center, spacing: 16) {
+                IconTile(symbol: definitions.error != nil ? "exclamationmark.triangle.fill"
+                         : definitions.isReady ? "checkmark" : "arrow.down.circle.fill",
+                         palette: definitions.error != nil ? .amber : .green, size: 50)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(headline(definitions, upToDate: upToDate)).font(.title2.bold())
+                    Text(headline(definitions, upToDate: upToDate))
+                        .font(.system(size: 24, weight: .bold, design: .rounded))
+                        .fixedSize(horizontal: false, vertical: true)
                     if let versions = definitions.versions {
-                        Text(version(versions)).font(.caption).foregroundStyle(Theme.textSecondary)
+                        Text(version(versions)).font(.callout).foregroundStyle(Theme.onBackdropSecondary)
                     }
                     if let error = definitions.error {
-                        Text(error).foregroundStyle(Theme.caution).fixedSize(horizontal: false, vertical: true)
+                        Text(error).foregroundStyle(Theme.onBackdropCaution).fixedSize(horizontal: false, vertical: true)
                     }
                     Text("They’re kept up to date by themselves, at least once a day. HealthyPaws never restarts your Mac.")
-                        .font(.caption).foregroundStyle(Theme.textSecondary)
+                        .font(.callout).foregroundStyle(Theme.onBackdropSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                     if let look = model.appLook {
-                        Text(app(look)).font(.caption).fixedSize(horizontal: false, vertical: true)
+                        Text(app(look)).font(.callout).fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 Spacer(minLength: 0)
-                if definitions.isUpdating || model.isUpdatingNow { ProgressView().controlSize(.small) }
                 if !upToDate {
-                    Button("Update Now") { model.updateNow() }
-                        .glassButton()
-                        .controlSize(.large)
-                        .disabled(definitions.isUpdating || model.isUpdatingNow)
+                    PawButton("Update Now", busy: updating) { model.updateNow() }
+                        .disabled(updating)
+                } else if updating {
+                    ProgressView().controlSize(.small).tint(Theme.onBackdrop)
                 }
             }
         }
@@ -86,14 +104,15 @@ struct DefinitionsView: View {
     /// Each type of threat, how many definitions it has, and which scans check for it.
     private func types(_ definitions: DefinitionsStatus) -> some View {
         Card {
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("What each scan checks for").font(.headline)
                     Text("A Quick Scan checks for Mac threats alone, so it stays quick. Your own profiles choose theirs."
                          + (model.worksWith(.guardDog) ? " What GuardDog sends has a column of its own." : ""))
-                        .font(.caption).foregroundStyle(Theme.textSecondary)
+                        .font(.callout).foregroundStyle(Theme.onBackdropSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-                Grid(alignment: .center, horizontalSpacing: 14, verticalSpacing: 8) {
+                Grid(alignment: .center, horizontalSpacing: 14, verticalSpacing: 9) {
                     GridRow {
                         Text("Type").gridColumnAlignment(.leading)
                         Text("System Scan")
@@ -102,14 +121,17 @@ struct DefinitionsView: View {
                         if model.worksWith(.pMail) { Text(LinkCaller.pMail.name) }
                         Text("Definitions").gridColumnAlignment(.trailing)
                     }
-                    .font(.caption).foregroundStyle(Theme.textSecondary)
-                    ForEach(SignatureType.allCases, id: \.self) { type in
+                    .font(.caption).foregroundStyle(Theme.onBackdropSecondary)
+                    ForEach(Array(SignatureType.allCases.enumerated()), id: \.element) { index, type in
                         Divider()
                         GridRow {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(type.title)
-                                Text(type.explanation).font(.caption).foregroundStyle(Theme.textSecondary)
-                                    .fixedSize(horizontal: false, vertical: true)
+                            HStack(spacing: 12) {
+                                IconTile(symbol: type.symbol, palette: .at(index), size: 30)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(type.title)
+                                    Text(type.explanation).font(.caption).foregroundStyle(Theme.onBackdropSecondary)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
                             uses(type, in: \.systemTypes, "System Scan")
@@ -136,22 +158,22 @@ struct DefinitionsView: View {
             set: { on in
                 if on { model.settings[keyPath: types].insert(type) } else { model.settings[keyPath: types].remove(type) }
             }))
-            .toggleStyle(.checkbox)
-            .labelsHidden()
+            .toggleStyle(TickBoxStyle())
             .disabled(type == .mac)
     }
 
     private func community(_ definitions: DefinitionsStatus) -> some View {
         let isOn = Binding(get: { model.settings.usesCommunityRules }, set: { model.settings.usesCommunityRules = $0 })
         return Card {
-            HStack(spacing: 12) {
+            HStack(alignment: .top, spacing: 14) {
+                IconTile(symbol: "person.3.fill", palette: .violet, size: 40)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Community rules").font(.headline)
                     Text("An extra: security researchers’ rules for more malware, spyware and adware. They’re newer and "
                          + "less tried than Apple’s and Cisco’s, so they can flag files that are fine. What they find is "
                          + "reported for you to decide, never moved by itself. While this is on, they’re counted with each "
                          + "type above. While it’s off, none are downloaded or checked.")
-                        .font(.caption).foregroundStyle(Theme.textSecondary)
+                        .font(.callout).foregroundStyle(Theme.onBackdropSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 0)
@@ -163,11 +185,28 @@ struct DefinitionsView: View {
                         Text(definitions.communityRules?.formatted() ?? "—").monospacedDigit()
                         if let updated = definitions.communityUpdated {
                             Text("Fetched \(Words.ago(updated).lowercased())")
-                                .font(.caption).foregroundStyle(Theme.textSecondary)
+                                .font(.caption).foregroundStyle(Theme.onBackdropSecondary)
                         }
                     }
                 }
             }
+        }
+    }
+}
+
+private extension SignatureType {
+    /// The picture on each type's tile.
+    var symbol: String {
+        switch self {
+        case .mac: "laptopcomputer"
+        case .windows: "pc"
+        case .documents: "doc.text.fill"
+        case .linux: "terminal.fill"
+        case .web: "globe"
+        case .mobile: "iphone"
+        case .email: "envelope.fill"
+        case .media: "photo.fill"
+        case .other: "ellipsis"
         }
     }
 }
