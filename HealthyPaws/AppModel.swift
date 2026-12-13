@@ -1,6 +1,7 @@
 import AppKit
 import HealthyPawsKit
 import Observation
+import os
 import PawsWire
 import PuggleLink
 import UniformTypeIdentifiers
@@ -113,6 +114,7 @@ final class AppModel {
     }
 
     @ObservationIgnored private let connection = HelperConnection()
+    @ObservationIgnored private let log = Logger(subsystem: PawsIdentifiers.app, category: "Helper")
     @ObservationIgnored private var connecting: Task<Void, Never>?
     @ObservationIgnored private var seenRevision = -1
     @ObservationIgnored private var seenHealth: Date?
@@ -123,6 +125,10 @@ final class AppModel {
     private static let fullDiskAccessPane =
         URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles")!
     @ObservationIgnored private var isSample = false
+    /// Set by Help ▸ Uninstall HealthyPaws…: the Helper is being taken out of macOS, so the window leaves it be.
+    @ObservationIgnored private var leaving = false
+    /// Whether the Helper's registration was made afresh this run, because it didn't answer (see `connect`).
+    @ObservationIgnored private var refreshedRegistration = false
 
     static let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
 
@@ -150,13 +156,18 @@ final class AppModel {
         connect()
     }
 
+    /// Keeps trying until the Helper answers. A Helper macOS says is registered and switched on that still doesn't answer
+    /// after a few tries is most likely one launchd won't open, its registration still tied to another copy's signature:
+    /// the registration is made afresh then, once a run.
     private func connect(after delay: Duration = .zero) {
+        guard !leaving else { return }
         connecting?.cancel()
         connecting = Task { [weak self] in
             var wait = delay
+            var failures = 0
             while !Task.isCancelled {
                 try? await Task.sleep(for: wait)
-                guard let self, !Task.isCancelled else { return }
+                guard let self, !Task.isCancelled, !leaving else { return }
                 if let reply = await connection.send(.watch), let snapshot = reply.snapshot {
                     helper = .enabled
                     let opening = self.snapshot == nil
@@ -167,15 +178,29 @@ final class AppModel {
                     }
                     return
                 }
+                failures += 1
                 helper = HelperRegistration.register()
+                if helper == .enabled, failures >= 4, !refreshedRegistration {
+                    refreshedRegistration = true
+                    log.notice("HealthyPaws Helper is registered but doesn’t answer: registering it afresh")
+                    helper = await Task.detached { HelperRegistration.refresh() }.value
+                }
                 wait = .seconds(3)
             }
         }
     }
 
+    /// For Help ▸ Uninstall HealthyPaws…: stops talking to the Helper, which is about to be taken out of macOS, so the
+    /// window doesn't open or register it again.
+    func letHelperGo() {
+        leaving = true
+        connecting?.cancel()
+        connecting = nil
+    }
+
     /// Asks again how things stand, as the window comes forward: Full Disk Access may have been given meanwhile.
     func refresh() {
-        guard !isSample, snapshot != nil else { return }
+        guard !isSample, !leaving, snapshot != nil else { return }
         Task {
             if let snapshot = await connection.send(.watch)?.snapshot {
                 take(snapshot)

@@ -1,12 +1,64 @@
 #!/bin/sh
-# HealthyPaws' installer runs this as root once it has put HealthyPaws.app in /Applications. It closes any HealthyPaws
-# Helper left running from the version before, for everyone logged in: macOS opens it again from the new one. On a first
-# install there's none, and the app sets the Helper up when it's first opened. It always ends well: HealthyPaws is
-# installed whatever becomes of an old Helper.
+# HealthyPaws' installer runs this as root once it has put HealthyPaws.app in /Applications. For everyone logged in
+# whose HealthyPaws Helper is set up, it has the new copy make the Helper's registration afresh (`-HPRefreshHelper YES`,
+# run as them, without a window), which closes the Helper from the version before and opens the new one. macOS ties a
+# registration to the code signature of the copy that made it, and launchd refuses to open the Helper of a copy signed
+# another way, so a registration left by an earlier copy (a build of one's own, say) would keep the new Helper from
+# opening. On a first install there's none, and the app sets the Helper up when it's first opened. What it does goes to
+# /var/log/install.log. It always ends well: HealthyPaws is installed whatever becomes of an old Helper.
+#
+# macOS's installer passes the package, the install location and the volume it installed on ($3, / for the startup
+# disk). To try it without root:
+#
+#   HEALTHYPAWS_POSTINSTALL_DRY_RUN=1 HEALTHYPAWS_POSTINSTALL_APP=path/to/HealthyPaws.app Installer/scripts/postinstall
+#
+# A dry run prints the commands that would change anything instead of running them. HEALTHYPAWS_POSTINSTALL_APP, heeded
+# in a dry run only, names the app to open; without it, that's the one in /Applications.
 PATH=/bin:/sbin:/usr/bin:/usr/sbin
 export PATH
 
-if pkill -f "LoginItems/HealthyPaws Helper.app/Contents/MacOS/HealthyPaws Helper"; then
-    echo "HealthyPaws postinstall: closed the Helper from the version before."
+LABEL=com.pugglesoft.HealthyPaws.Helper
+say() { echo "HealthyPaws postinstall: $*"; }
+
+volume=${3:-/}
+volume=${volume%/}
+app="$volume/Applications/HealthyPaws.app"
+dry_run=false
+if [ "${HEALTHYPAWS_POSTINSTALL_DRY_RUN:-}" = 1 ]; then
+    dry_run=true
+    app=${HEALTHYPAWS_POSTINSTALL_APP:-$app}
+    say "a dry run: the commands that would change anything are only shown"
 fi
+
+# Runs a command that changes macOS, or in a dry run shows it. `quietly` also leaves out what the command says.
+act() {
+    if $dry_run; then echo "    would run: $*"; else "$@"; fi
+}
+quietly() {
+    if $dry_run; then echo "    would run: $*"; else "$@" > /dev/null 2>&1; fi
+}
+
+if [ -n "$volume" ]; then
+    say "installed on $volume, not the startup disk: HealthyPaws sets its Helper up when it's opened on a Mac started from it"
+    exit 0
+fi
+
+# Everyone logged in to the Mac: each session's loginwindow runs as its user.
+users=$(ps -axo uid=,comm= | awk '$1 != 0 && $2 ~ /\/loginwindow$/ { print $1 }' | sort -un)
+[ -n "$users" ] || say "nobody is logged in: HealthyPaws Helper opens when someone logs in"
+for uid in $users; do
+    # launchd knows the Helper only for those who opened HealthyPaws and kept it switched on: the others are left be.
+    if ! launchctl print "gui/$uid/$LABEL" > /dev/null 2>&1; then
+        say "user $uid: HealthyPaws Helper isn't set up, so it's left as it is"
+        continue
+    fi
+    # Opened as them, in their session, through Launch Services, as a new copy beside any HealthyPaws already open.
+    if act launchctl asuser "$uid" sudo -u "#$uid" open -g -j -n "$app" --args -HPRefreshHelper YES; then
+        say "user $uid: HealthyPaws Helper's registration is being made afresh"
+    else
+        # Then at least the new copy's Helper opens, in place of the old one.
+        say "user $uid: the registration couldn't be made afresh, so HealthyPaws Helper is opened again instead"
+        quietly launchctl kickstart -k "gui/$uid/$LABEL" || say "user $uid: HealthyPaws Helper opens at their next login"
+    fi
+done
 exit 0

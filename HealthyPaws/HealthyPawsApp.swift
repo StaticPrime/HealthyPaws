@@ -31,6 +31,11 @@ struct HealthyPawsApp: App {
                 Button("Scan Files…") { delegate.model.chooseFiles() }
                     .keyboardShortcut("o")
             }
+            CommandGroup(replacing: .help) {
+                Button("Uninstall HealthyPaws…") {
+                    Uninstaller(model: delegate.model).confirm(in: NSApp.keyWindow ?? NSApp.mainWindow)
+                }
+            }
         }
 
         Settings {
@@ -57,6 +62,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Before the files the app was opened with arrive: they're scanned by the Helper, which this sets up.
     func applicationWillFinishLaunching(_: Notification) {
+        if HelperRegistration.refreshIfAsked() { exit(0) }
         #if DEBUG
         if HelperRegistration.unregisterIfAsked() { exit(0) }
         if Snapshots.isWanted { return }
@@ -80,6 +86,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_: NSApplication) -> Bool { true }
+
+    /// After Uninstall with everything deleted, what the window saved as it closed goes too.
+    func applicationWillTerminate(_: Notification) {
+        if Uninstaller.erasing { Uninstaller.erase() }
+    }
 
     /// Never while macOS's installer is replacing the app.
     func applicationShouldTerminate(_: NSApplication) -> NSApplication.TerminateReply {

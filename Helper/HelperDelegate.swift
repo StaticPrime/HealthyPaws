@@ -12,6 +12,7 @@ final class HelperDelegate: NSObject, NSApplicationDelegate {
     private var updates: HelperUpdates!
     private var notices: Notices!
     private var leaving: Task<Void, Never>?
+    private var removalWatch: AppRemovalWatch?
     private let log = Logger(subsystem: PawsIdentifiers.helper, category: "Helper")
 
     /// HealthyPaws' app, which the Helper is inside.
@@ -36,6 +37,7 @@ final class HelperDelegate: NSObject, NSApplicationDelegate {
         if PanelSnapshots.run() { return }
         if HelperSelfTest.run() { return }
         #endif
+        watchForRemoval()
         do {
             core = try HelperCore(folder: Self.supportFolder)
         } catch {
@@ -68,6 +70,22 @@ final class HelperDelegate: NSObject, NSApplicationDelegate {
         if core.settings.startAtLogin { core.lookForPartners() }
         if !core.settings.startAtLogin { leaveIfNobodyNeedsIt(after: 5) }
         changed()
+    }
+
+    /// Quits once HealthyPaws is moved to the Trash or deleted, taking the paw out of the menu bar: dragging HealthyPaws to
+    /// the Trash uninstalls it, Helper and all. Quitting this way counts as all being well, so launchd doesn't open the
+    /// Helper again, and the Engine and Scanner go with it. Only a Helper inside HealthyPaws watches: one run from a build
+    /// folder on its own has no app to go with.
+    private func watchForRemoval() {
+        let app = AppRemovalWatch.enclosingApp()
+        let info = NSDictionary(contentsOf: app.appendingPathComponent("Contents/Info.plist"))
+        guard info?["CFBundleIdentifier"] as? String == PawsIdentifiers.app else { return }
+        removalWatch = AppRemovalWatch(app: app, bundleIdentifier: PawsIdentifiers.app) { [weak self] in
+            self?.log.info("HealthyPaws is gone: the Helper quits")
+            self?.core?.save()
+            NSApp.terminate(nil)
+        }
+        removalWatch?.start()
     }
 
     private func changed() {

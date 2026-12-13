@@ -36,6 +36,10 @@ pkill -x HealthyPaws 2>/dev/null || true
 echo "Copying it into /Applications…"
 rm -rf /Applications/HealthyPaws.app
 ditto build/DerivedData/Build/Products/Debug/HealthyPaws.app /Applications/HealthyPaws.app
+# A copy run from Xcode registers the Helper in its own build folder, and macOS keeps opening that one; a copy from
+# HealthyPaws' installer leaves a registration launchd checks against its signature, which this build's Helper doesn't
+# match. Take the registration back, so opening this copy registers its own.
+/Applications/HealthyPaws.app/Contents/MacOS/HealthyPaws -HPUnregister YES > /dev/null 2>&1 || true
 pkill -f "LoginItems/HealthyPaws Helper.app/Contents/MacOS/HealthyPaws Helper" 2>/dev/null || true
 open /Applications/HealthyPaws.app
 if $LOGS; then

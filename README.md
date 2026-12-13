@@ -108,7 +108,7 @@ What PMail, GuardDog and TidyPaws ask through HealthyPaws Link, and what Healthy
 | Part | What it does |
 |---|---|
 | HealthyPaws (`HealthyPaws/`) | The window. It asks the Helper to do things and shows what the Helper says. |
-| HealthyPaws Helper (`Helper/`) | Starts at login (you can turn that off). It watches for changes, opens files, runs scans and reminders, and keeps the Dog House and History. |
+| HealthyPaws Helper (`Helper/`) | Starts at login (you can turn that off). It watches for changes, opens files, runs scans and reminders, and keeps the Dog House and History. It quits when HealthyPaws goes to the Trash; Help ▸ Uninstall HealthyPaws… also takes it out of the login items. |
 | Scanner, Engine, Updater (`Scanner/`, `Engine/`, `Updater/`) | Sandboxed services. The Scanner (ClamAV) and the Engine (YARA-X) are handed open files and have no network. The Updater has the network and writes only the definitions. |
 | UpdateInstaller (`UpdateInstaller/`) | Installs a new version of HealthyPaws. |
 | `healthypaws` (`CommandLine/`) | Asks the Helper what GuardDog and PMail will, to try the Link with. It's in `HealthyPaws.app/Contents/Helpers`. |
@@ -124,7 +124,10 @@ You need Xcode 27, `rustup`, and a team to sign with.
 3. Open `HealthyPaws.xcodeproj` and run, or use `Tools/dev-install.sh` to put the build in Applications.
 
 Running the app registers HealthyPaws Helper as a login item. To take that back:
-`HealthyPaws.app/Contents/MacOS/HealthyPaws -HPUnregister YES`
+`HealthyPaws.app/Contents/MacOS/HealthyPaws -HPUnregister YES`. macOS checks the Helper against the signature of the
+copy that registered it, so after a copy signed another way the Helper won't open until it's registered afresh:
+`Tools/dev-install.sh` and the installer see to that, the app does it once if the Helper doesn't answer, and
+`HealthyPaws -HPRefreshHelper YES` does it by hand.
 
 ### Tests
 
