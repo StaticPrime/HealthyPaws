@@ -53,7 +53,8 @@ enum Theme {
 
     // MARK: The window's backdrops
 
-    // Each page of the window sits on a deep gradient of its own, the same in light and dark. On the lightest parts, the
+    // The window sits on a deep gradient, the same in light and dark: the one chosen in Settings (BackdropColor), or
+    // with Rotating colors on, each page's own, below. On the lightest parts, the
     // top corner and the middle of the glow, and on a card there (white at 0.08 over it), white words read at 5.6:1 or
     // better and the softer white at 4.8:1.
 
@@ -104,9 +105,9 @@ enum Theme {
     static let cardFill = Color.white.opacity(0.08)
     /// HealthyPaws' green for words on any backdrop or a card on it (4.6:1 or better).
     static let onBackdropAccent = Color(nsColor: hex(0xC0F7AC))
-    /// Something that needs attention, on any backdrop (4.8:1 or better) or a dark note (5.9:1). On a card only on
-    /// Mac Health's, Profiles', Dog House's, Statistics' and Definitions' (4.6:1 or better): Home's, Scan's and
-    /// History's are too light.
+    /// Something that needs attention, on any backdrop (4.8:1 or better) or a dark note (5.9:1). On a card on every
+    /// colour to choose from (4.6:1 or better), but with Rotating colors only on Mac Health's, Profiles', Dog House's,
+    /// Statistics' and Definitions': Home's, Scan's and History's are too light.
     static let onBackdropCaution = Color(nsColor: hex(0xFFD48A))
     /// The symbol beside something that needs putting right soon, on a backdrop or a card on it (3:1 or better). Never
     /// for words: they stay white.

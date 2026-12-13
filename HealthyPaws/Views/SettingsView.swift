@@ -37,6 +37,7 @@ struct SettingsView: View {
 
     private var general: some View {
         Form {
+            BackdropColorSettings()
             Section {
                 Toggle("Start HealthyPaws Helper at login", isOn: setting(\.startAtLogin))
                 Text("The Helper does the scanning and keeps the definitions up to date. With this off, it runs, and protects your Mac, only while you’re using HealthyPaws.")

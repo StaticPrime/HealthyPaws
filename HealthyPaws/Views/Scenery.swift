@@ -3,12 +3,16 @@ import SwiftUI
 // What the window's pages are drawn with: a deep gradient behind everything, translucent cards on it, paw-print buttons
 // for what to do next, and HealthyPaws' pug on a glowing disc.
 
-/// A page's backdrop: a deep gradient, a soft green light where the pictures are, and a darker foot.
+/// A page's backdrop: a deep gradient, a soft green light where the pictures are, and a darker foot. Its colour is the one
+/// chosen in Settings ▸ General ▸ Background color, or with Rotating colors on, the page's own.
 struct SceneBackdrop: View {
     let page: AppModel.Page
+    @AppStorage(BackdropColor.key) private var chosen = BackdropColor.standard
+    @AppStorage(BackdropColor.rotatingKey) private var rotating = false
 
-    var body: some View {
-        let colors = switch page {
+    /// The page's own colours.
+    private var own: [Color] {
+        switch page {
         case .home: [Theme.homeTop, Theme.homeBottom]
         case .scan: [Theme.scanTop, Theme.scanBottom]
         case .macHealth: [Theme.macHealthTop, Theme.macHealthBottom]
@@ -18,6 +22,10 @@ struct SceneBackdrop: View {
         case .statistics: [Theme.statisticsTop, Theme.statisticsBottom]
         case .definitions: [Theme.definitionsTop, Theme.definitionsBottom]
         }
+    }
+
+    var body: some View {
+        let colors = rotating ? own : chosen.colors
         ZStack {
             LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing)
             RadialGradient(colors: [Theme.glow.opacity(0.2), .clear], center: UnitPoint(x: 0.34, y: 0.42),
