@@ -167,7 +167,7 @@ struct DefinitionsView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Community rules").font(.headline)
                     Text("An extra: security researchers’ rules for more malware, spyware and adware. They’re newer and "
-                         + "less tried than Apple’s and Cisco’s, so they can flag files that are fine. What they find is "
+                         + "less tried than HealthyPaws official signature files, so they can flag files that are fine. What they find is "
                          + "reported for you to decide, never moved by itself. While it’s off, none are downloaded or "
                          + "checked.")
                         .font(.callout).foregroundStyle(Theme.onBackdropSecondary)
