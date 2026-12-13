@@ -132,6 +132,26 @@ final class AppModel {
 
     static let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
 
+    /// Whether HealthyPaws has finished opening. The window waits, out of sight, for the splash screen and the update
+    /// check (see `Opening`); a model made any other way (snapshots) is open from the start.
+    private(set) var hasOpened = true
+    /// Files and links that came while HealthyPaws was still opening, taken once it has.
+    @ObservationIgnored private var linksWhileOpening: [URL] = []
+
+    /// As HealthyPaws starts, before its window is made: the window waits for `finishOpening`.
+    func beginOpening() {
+        hasOpened = false
+    }
+
+    /// The splash screen is gone: the window comes forward, and the files and links that came meanwhile are taken.
+    func finishOpening() {
+        guard !hasOpened else { return }
+        hasOpened = true
+        let links = linksWhileOpening
+        linksWhileOpening = []
+        if !links.isEmpty { open(links) }
+    }
+
     init() {
         connection.onSnapshot = { [weak self] in self?.take($0) }
         connection.onLost = { [weak self] in self?.connect(after: .seconds(1)) }
@@ -456,6 +476,10 @@ final class AppModel {
 
     /// Files dropped on the Dock icon, and the pages the menu-bar paw asks for.
     func open(_ urls: [URL]) {
+        guard hasOpened else {
+            linksWhileOpening += urls
+            return
+        }
         let files = urls.filter(\.isFileURL)
         if !files.isEmpty { scanFiles(files) }
         for url in urls where url.scheme == HelperNames.urlScheme {

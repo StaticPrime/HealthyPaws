@@ -40,8 +40,11 @@ enum Snapshots {
                     model.page = shot.page
                     model.settingsTab = shot.tab ?? .general
                     model.gather(shot.targets)
+                    if let stage = shot.splashUpdate { model.updater.showSample(stage) }
                     let view: AnyView = if shot.about {
                         AnyView(AboutView())
+                    } else if shot.splash {
+                        AnyView(SplashView(updater: model.updater))
                     } else if let profile = shot.editing {
                         AnyView(ScanEditor(model: model, draft: ScanDraft(subject: .profile, profile: profile)))
                     } else if shot.sheet {
@@ -51,7 +54,7 @@ enum Snapshots {
                     } else {
                         AnyView(RootView(model: model))
                     }
-                    let plain = shot.about || shot.editing != nil || shot.sheet || shot.tab != nil
+                    let plain = shot.about || shot.splash || shot.editing != nil || shot.sheet || shot.tab != nil
                     await draw(view, size: shot.size, plain: plain, to: folder.appendingPathComponent("\(shot.name)\(suffix).png"))
                 }
             }
@@ -66,6 +69,9 @@ enum Snapshots {
         var tab: AppModel.SettingsTab?
         var sheet = false
         var about = false
+        /// The splash screen, and the update under way as HealthyPaws opens that it shows, if any.
+        var splash = false
+        var splashUpdate: AppUpdater.Stage?
         var targets: [URL] = []
         var part = AppModel.HealthPart.startup
         var editing: ScanProfile?
@@ -249,6 +255,10 @@ enum Snapshots {
         all.append(Shot(name: "scan-reported", snapshot: reported, page: .scan, linked: true,
                         size: NSSize(width: 980, height: 660)))
         all.append(Shot(name: "about", snapshot: ready, about: true, size: NSSize(width: 360, height: 460)))
+        all.append(Shot(name: "splash", snapshot: ready, splash: true, size: SplashWindowController.size))
+        all.append(Shot(name: "splash-updating", snapshot: ready, splash: true,
+                        splashUpdate: .downloading(version: "1.2.0", received: 61_200_000, size: 148_500_000),
+                        size: SplashWindowController.size))
         return all
     }
 

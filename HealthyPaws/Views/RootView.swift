@@ -18,6 +18,7 @@ struct RootView: View {
             }
         }
         .background { SceneBackdrop(page: model.page) }
+        .background(HiddenUntilOpened(isOpen: model.hasOpened))
         // The backdrops are dark whatever the Mac's look; the sheets below still follow it.
         .environment(\.colorScheme, .dark)
         .frame(minWidth: 1000, minHeight: 640)
@@ -25,7 +26,9 @@ struct RootView: View {
         .animation(reduceMotion ? nil : .smooth(duration: 0.35), value: model.page)
         .sheet(isPresented: $model.showsFullDiskAccess) { FullDiskAccessView(model: model) }
         .sheet(item: $model.editing) { draft in ScanEditor(model: model, draft: draft) }
-        .sheet(isPresented: Binding(get: { model.updater.stage != .idle }, set: { if !$0 { model.updater.cancel() } })) {
+        // An update that began as HealthyPaws opened shows in the splash screen instead.
+        .sheet(isPresented: Binding(get: { model.updater.stage != .idle && !model.updater.isOpeningUpdate },
+                                    set: { if !$0 { model.updater.cancel() } })) {
             UpdateSheet(updater: model.updater)
         }
         .alert("HealthyPaws", isPresented: Binding(get: { model.problem != nil }, set: { if !$0 { model.problem = nil } })) {

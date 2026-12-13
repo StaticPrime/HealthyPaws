@@ -43,6 +43,12 @@ struct SettingsView: View {
                     .font(.caption).foregroundStyle(Theme.textSecondary)
                 Toggle("Show the paw in the menu bar", isOn: setting(\.showsMenuBarIcon))
             }
+            Section {
+                Toggle("Automatic Updates", isOn: Binding(get: { model.updater.automaticUpdates },
+                                                          set: { model.updater.setAutomaticUpdates($0) }))
+                Text("HealthyPaws installs a new version as it opens. With this off, a banner says when one is available.")
+                    .font(.caption).foregroundStyle(Theme.textSecondary)
+            }
             Section("Full Disk Access") {
                 if model.snapshot?.hasFullDiskAccess == true {
                     Label("HealthyPaws can check everywhere.", systemImage: "checkmark.circle.fill")

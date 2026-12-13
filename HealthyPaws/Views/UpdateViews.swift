@@ -1,12 +1,13 @@
 import HealthyPawsKit
 import SwiftUI
 
-/// Said across the top when there's a newer version of HealthyPaws.
+/// Said across the top when there's a newer version of HealthyPaws: found by HealthyPaws Helper, or by the check as
+/// HealthyPaws opened.
 struct UpdateBanner: View {
     let model: AppModel
 
     var body: some View {
-        if let version = model.snapshot?.updateAvailable {
+        if let version = model.snapshot?.updateAvailable ?? model.updater.found {
             BackdropNote(symbol: "arrow.down.circle.fill", text: "HealthyPaws \(version) is available.") {
                 Button("Update…") { model.updater.install() }
                     .buttonStyle(PillButtonStyle(prominent: true))
