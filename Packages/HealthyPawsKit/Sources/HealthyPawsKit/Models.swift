@@ -122,12 +122,15 @@ public enum PauseReason: String, Codable, Sendable {
 /// What found a detection.
 public enum DetectionSource: String, Codable, Sendable {
     case appleRules, definitions, communityRules
+    /// Removed from what starts by itself, in Mac Health.
+    case startupItem
 
     public var title: String {
         switch self {
         case .appleRules: "Apple’s malware rules"
         case .definitions: "Virus definitions"
         case .communityRules: "Community rules"
+        case .startupItem: "Mac Health"
         }
     }
 }

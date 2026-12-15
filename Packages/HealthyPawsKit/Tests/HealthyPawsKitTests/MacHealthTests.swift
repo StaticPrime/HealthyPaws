@@ -205,4 +205,55 @@ struct MacHealthTests {
         #expect(!StealerAdvice.applies(to: "Osx.Adware.Pirrit-1"))
         #expect(!StealerAdvice.applies(to: "Eicar-Test-Signature"))
     }
+
+    @Test("Switches timed jobs off and on, and removes them, only as they were looked at")
+    func changesTimedJobs() throws {
+        let tab = "A=1\n# a note\n@reboot /usr/bin/true\n*/5 * * * * /bin/echo hi\n"
+        let off = try #require(StartupControl.crontab(tab, changing: "@reboot /usr/bin/true", .switchOff))
+        #expect(off == "A=1\n# a note\n#HealthyPaws off# @reboot /usr/bin/true\n*/5 * * * * /bin/echo hi\n")
+        // Switched off, it's still listed, so it can be switched on again.
+        let listed = StartupCheck.cronJobs(off)
+        #expect(listed.map(\.isOn) == [false, true] && listed[0].detail == "@reboot /usr/bin/true")
+        #expect(StartupControl.crontab(off, changing: "@reboot /usr/bin/true", .switchOff) == nil)
+        #expect(StartupControl.crontab(off, changing: "@reboot /usr/bin/true", .switchOn) == tab)
+        #expect(StartupControl.crontab(off, changing: "@reboot /usr/bin/true", .remove)
+                == "A=1\n# a note\n*/5 * * * * /bin/echo hi\n")
+        #expect(StartupControl.crontab("@reboot /usr/bin/true", changing: "@reboot /usr/bin/true", .remove) == "")
+        #expect(StartupControl.crontab(tab, changing: "@reboot /usr/bin/false", .remove) == nil)
+        // A comment that happens to read like a job isn't one.
+        #expect(StartupControl.crontab("# @reboot /usr/bin/true\n", changing: "@reboot /usr/bin/true", .remove) == nil)
+
+        // Two jobs that begin alike can't be told apart; the same one twice is changed once.
+        let long = "@reboot /bin/echo " + String(repeating: "x", count: 200)
+        #expect(StartupControl.crontab(long + "1\n" + long + "2\n", changing: String(long.prefix(200)), .remove) == nil)
+        #expect(StartupControl.crontab(long + "\n" + long + "\n", changing: String(long.prefix(200)), .remove) == long + "\n")
+    }
+
+    @Test("Offers to change launch items and timed jobs, but not Apple's own, HealthyPaws or background items")
+    func whatCanChange() throws {
+        func entry(_ kind: StartupEntry.Kind, _ name: String, _ signer: CodeSignature.Signer = .developerID) -> StartupEntry {
+            StartupEntry(kind: kind, name: name, path: "/Library/LaunchDaemons/\(name).plist", program: "/opt/x",
+                         signature: CodeSignature(signer))
+        }
+        #expect(StartupControl.canChange(entry(.launchDaemon, "com.example.daemon")))
+        #expect(StartupControl.canChange(entry(.launchAgent, "com.apple.fake", .unsigned)))
+        #expect(!StartupControl.canChange(entry(.launchDaemon, "com.apple.real", .apple)))
+        #expect(!StartupControl.canChange(entry(.launchAgent, "com.pugglesoft.HealthyPaws.Helper")))
+        #expect(!StartupControl.canChange(entry(.backgroundItem, "com.example.item")))
+        // A timed job running Apple's own program is still the person's.
+        #expect(StartupControl.canChange(entry(.cronJob, "curl", .apple)))
+        #expect(StartupControl.needsAdministrator(entry(.launchDaemon, "d"), .switchOff))
+        #expect(StartupControl.needsAdministrator(entry(.launchAgent, "a"), .remove))
+        #expect(!StartupControl.needsAdministrator(entry(.launchAgent, "a"), .switchOff))
+
+        // Switched on, an agent whose own settings say Disabled is on.
+        let folder = try TemporaryFolder()
+        try folder.write("home/Library/LaunchAgents/off.plist",
+                         try plist(["Label": "off", "Program": "/usr/bin/true", "Disabled": true]))
+        let mac = places(folder)
+        #expect(StartupCheck.entries(mac, answers: SystemAnswers()).first { $0.name == "off" }?.isOn == false)
+        #expect(StartupCheck.entries(mac, answers: SystemAnswers(enabled: ["off"])).first { $0.name == "off" }?.isOn == true)
+        #expect(StartupCheck.entries(mac, answers: SystemAnswers(disabled: ["off"], enabled: ["off"]))
+            .first { $0.name == "off" }?.isOn == false)
+    }
 }

@@ -3,7 +3,8 @@ import HealthyPawsKit
 import SwiftUI
 
 /// What starts by itself, whether apps are as their developers signed them, and who can watch the Mac. It reports:
-/// nothing here is moved or changed, but for a permission left over from an app that's gone, when asked.
+/// nothing here is moved or changed but when asked, for a launch agent or daemon or timed job, or a permission left
+/// over from an app that's gone.
 struct MacHealthView: View {
     @Bindable var model: AppModel
     @State private var onlyConcerns = false
@@ -28,6 +29,16 @@ struct MacHealthView: View {
             Button("Cancel", role: .cancel) {}
         } message: { _ in
             Text("The app is no longer on this Mac. If you install it again, it will ask for this permission afresh.")
+        }
+        .confirmationDialog(model.askingToRemoveStartup.map { "Remove “\($0.name)”?" } ?? "",
+                            isPresented: Binding(get: { model.askingToRemoveStartup != nil },
+                                                 set: { if !$0 { model.askingToRemoveStartup = nil } }),
+                            presenting: model.askingToRemoveStartup) { entry in
+            Button("Remove", role: .destructive) { model.changeStartup(entry, .remove) }
+            if entry.isOn { Button("Switch Off Instead") { model.changeStartup(entry, .switchOff) } }
+            Button("Cancel", role: .cancel) {}
+        } message: { entry in
+            Text(Self.removal(entry))
         }
         // A look that's more than a day old is taken again as the page opens.
         .task(id: model.snapshot?.macHealth == nil) { model.checkHealthIfOld() }
@@ -211,7 +222,8 @@ struct MacHealthView: View {
                           lines: [Self.exists(entry.path) ? Words.path(entry.path) : nil,
                                   entry.program == entry.path ? nil : entry.program.map { "Runs " + Words.path($0) },
                                   entry.kind == .cronJob || entry.kind == .shellProfile ? entry.detail : nil],
-                          concerns: entry.concerns) {
+                          concerns: entry.concerns,
+                          busy: model.changingStartup == entry.id ? "Changing" : nil) {
                     if Self.exists(entry.path) { Button("Show in Finder") { Self.reveal(entry.path) } }
                     if let program = entry.program, program != entry.path, Self.exists(program) {
                         Button("Show What It Runs") { Self.reveal(program) }
@@ -222,6 +234,14 @@ struct MacHealthView: View {
                     if entry.kind == .profile { Button("Open Profiles Settings") { Self.open(Self.profilesPane) } }
                     if entry.kind == .backgroundItem { Button("Open Login Items") { HelperRegistration.openLoginItemsSettings() } }
                     if let program = entry.program { Button("Copy Path") { Self.copy(program) } }
+                    if StartupControl.canChange(entry) {
+                        Divider()
+                        Button(entry.isOn ? "Switch Off" : "Switch On") {
+                            model.changeStartup(entry, entry.isOn ? .switchOff : .switchOn)
+                        }
+                        .disabled(model.changingStartup != nil)
+                        Button("Remove…") { model.askingToRemoveStartup = entry }.disabled(model.changingStartup != nil)
+                    }
                 }
             }
             HStack {
@@ -310,7 +330,7 @@ struct MacHealthView: View {
                   concerns: grant.concerns,
                   // System Settings doesn't show what's left over from a removed app, so it's taken back here.
                   remove: LeftoverPermission.canRemove(grant) ? { model.askingToRemove = grant } : nil,
-                  isRemoving: model.removing == grant.id) {
+                  busy: model.removing == grant.id ? "Removing" : nil) {
             Button("Open Settings…") { Self.open(grant.access.settingsURL) }
             if let path = grant.path, Self.exists(path) {
                 Button("Show in Finder") { Self.reveal(path) }
@@ -321,6 +341,21 @@ struct MacHealthView: View {
     }
 
     // MARK: Helpers
+
+    /// What removing a startup item does, and what may undo it.
+    private static func removal(_ entry: StartupEntry) -> String {
+        if entry.kind == .cronJob {
+            return "It’s taken out of your timed jobs, and that can’t be undone. Switched off, it stays listed, to switch on again."
+        }
+        var words = [entry.isOn ? "It stops now and won’t start again." : "It won’t start again.",
+                     "It goes to the Dog House, where you can put it back."]
+        if StartupControl.needsAdministrator(entry, .remove) { words.append("An administrator’s password is needed.") }
+        if let app = StartupControl.app(of: entry) {
+            let name = ((app as NSString).lastPathComponent as NSString).deletingPathExtension
+            words.append("\(name) is still installed, and may add it again when it opens.")
+        }
+        return words.joined(separator: " ")
+    }
 
     private static let profilesPane = URL(string: "x-apple.systempreferences:com.apple.Profiles-Settings.extension")!
 
@@ -376,7 +411,8 @@ private struct HealthRow<Actions: View>: View {
     let concerns: [Concern]
     /// Offered as a button of its own, in place of the menu.
     var remove: (() -> Void)?
-    var isRemoving = false
+    /// What's being done to it, said in place of the buttons while it is.
+    var busy: String?
     @ViewBuilder let actions: Actions
 
     var body: some View {
@@ -410,8 +446,8 @@ private struct HealthRow<Actions: View>: View {
                 }
             }
             Spacer(minLength: 0)
-            if isRemoving {
-                ProgressView().controlSize(.small).accessibilityLabel("Removing")
+            if let busy {
+                ProgressView().controlSize(.small).accessibilityLabel(busy)
                     .frame(maxHeight: .infinity)
             } else if let remove {
                 Button("Remove", action: remove)

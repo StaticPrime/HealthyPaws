@@ -72,7 +72,9 @@ public enum StartupCheck {
                     arguments = [program] + arguments.dropFirst()
                 }
                 var entry = command(arguments, kind: kind, name: label, path: path)
-                entry.isOn = !answers.disabled.contains(label) && plist["Disabled"] as? Bool != true
+                // Switching one on overrides its own Disabled, as switching it off does the opposite.
+                entry.isOn = !answers.disabled.contains(label)
+                    && (plist["Disabled"] as? Bool != true || answers.enabled.contains(label))
                 posing(&entry, as: label)
                 return entry
             }
@@ -196,8 +198,8 @@ public enum StartupCheck {
 
     static func cronJobs(_ crontab: String) -> [StartupEntry] {
         crontab.split(separator: "\n").compactMap { raw in
-            let line = raw.trimmingCharacters(in: .whitespaces)
-            guard !line.hasPrefix("#") else { return nil }
+            // One HealthyPaws switched off is still listed, to switch on again.
+            guard case let (line, isOn)? = StartupControl.cronLine(raw) else { return nil }
             let words = line.split(separator: " ", omittingEmptySubsequences: true)
             // "@reboot command", or five fields of time and then the command. Anything shorter sets a variable.
             let skip = line.hasPrefix("@") ? 1 : 5
@@ -206,6 +208,7 @@ public enum StartupCheck {
             var entry = self.command(command, kind: .cronJob, name: (command[0] as NSString).lastPathComponent,
                                      path: "crontab")
             entry.detail = String(line.prefix(200))
+            entry.isOn = isOn
             if fetchesAndRuns(line), !entry.concerns.contains(.downloads) { entry.concerns.append(.downloads) }
             return entry
         }

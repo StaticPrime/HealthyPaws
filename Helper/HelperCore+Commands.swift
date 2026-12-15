@@ -39,6 +39,7 @@ extension HelperCore {
         case .macHealth: return HelperReply(health: healthReport)
         case let .removePermission(client, access):
             return await HelperReply(error: removePermission(access, from: client))
+        case let .changeStartup(id, change): return await HelperReply(error: changeStartup(id, change))
         case .integrations: return await HelperReply(integrations: integrations())
         case let .setIntegration(partner, on): setIntegration(partner, on)
         case let .networkSummary(finding): return await HelperReply(network: networkSummary(finding))

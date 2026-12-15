@@ -79,6 +79,9 @@ final class AppModel {
     /// The left-over permission being asked about, and the one being removed.
     var askingToRemove: PrivacyGrant?
     private(set) var removing: PrivacyGrant.ID?
+    /// The startup item being asked about removing, and the one being changed.
+    var askingToRemoveStartup: StartupEntry?
+    private(set) var changingStartup: StartupEntry.ID?
     /// How GuardDog, PMail and TidyPaws stand with HealthyPaws, once asked.
     private(set) var integrations: IntegrationsStatus?
     @ObservationIgnored private var sampleNetwork: NetworkSummary?
@@ -347,6 +350,17 @@ final class AppModel {
             await send(.removePermission(client: grant.client, access: grant.access))
             if !isSample, let report = await connection.send(.macHealth)?.health { macHealth = report }
             removing = nil
+        }
+    }
+
+    /// Switches a startup item off or on, or removes it, then shows what the Helper found once it had.
+    func changeStartup(_ entry: StartupEntry, _ change: StartupChange) {
+        guard changingStartup == nil else { return }
+        changingStartup = entry.id
+        Task {
+            await send(.changeStartup(id: entry.id, change: change))
+            if !isSample, let report = await connection.send(.macHealth)?.health { macHealth = report }
+            changingStartup = nil
         }
     }
 

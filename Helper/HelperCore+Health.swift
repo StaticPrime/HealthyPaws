@@ -12,22 +12,41 @@ extension HelperCore {
     /// Looks over what starts by itself and who can watch the Mac and, with `apps`, every app too, which takes longer.
     /// One look runs at a time.
     func checkHealth(apps: Bool) {
+        guard beginHealthCheck(apps: apps) else { return }
+        Task { await look(apps: apps, priority: .utility) }
+    }
+
+    /// Looks at what starts by itself again after a change the person asked for, and answers once that's done, so the
+    /// page shows what the Mac holds now. A look already under way may have read it before the change, so another
+    /// follows that.
+    func checkHealthNow() async {
+        guard beginHealthCheck(apps: false) else {
+            wantsAppCheck = true
+            return
+        }
+        await look(apps: false, priority: .userInitiated)
+    }
+
+    /// Whether a look may begin now. One at a time: a look asked for meanwhile follows the one under way.
+    private func beginHealthCheck(apps: Bool) -> Bool {
         if isCheckingHealth {
             wantsAppCheck = wantsAppCheck || apps
-            return
+            return false
         }
         isCheckingHealth = true
         changed()
+        return true
+    }
+
+    private func look(apps: Bool, priority: TaskPriority) async {
         let places = HealthPlaces(home: surroundings.home, applications: surroundings.applications)
         let previous = healthReport
         let access = hasFullDiskAccess
         let kept = folder.appendingPathComponent("AppSignatures.json")
-        Task {
-            let report = await Task.detached(priority: .utility) {
-                MacChecks.report(places, apps: apps, previous: previous, fullAccess: access, signatures: kept)
-            }.value
-            finishHealthCheck(report)
-        }
+        let report = await Task.detached(priority: priority) {
+            MacChecks.report(places, apps: apps, previous: previous, fullAccess: access, signatures: kept)
+        }.value
+        finishHealthCheck(report)
     }
 
     private func finishHealthCheck(_ report: HealthReport) {

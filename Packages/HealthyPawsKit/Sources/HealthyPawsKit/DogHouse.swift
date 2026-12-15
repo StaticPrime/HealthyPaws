@@ -4,8 +4,9 @@ import Security
 /// Moving, restoring and deleting what only an administrator may. Everything it moves goes into a folder only the
 /// system can read or change, so nothing running as the person can tamper with it, or redirect where it goes.
 public protocol AdministratorFiles: Sendable {
-    /// Moves a file or folder to `destination`, in the administrator's folder.
-    func take(_ source: String, to destination: String) throws
+    /// Moves a file or folder to `destination`, in the administrator's folder, having first stopped the launchd
+    /// `service` it starts, such as `system/com.example.daemon`, when there is one.
+    func take(_ source: String, to destination: String, stopping service: String?) throws
     /// Moves it back, with its owner and permissions.
     func giveBack(_ stored: String, to original: String, user: uid_t, group: gid_t, mode: mode_t) throws
     func delete(_ stored: String) throws
@@ -113,10 +114,11 @@ public final class DogHouse: @unchecked Sendable {
     // MARK: In
 
     /// Moves a file or an app to the Dog House. With `mayAsk` false, nothing is moved that would need an
-    /// administrator's password.
+    /// administrator's password. A launch daemon's `service` is stopped by the same administrator's move, which is the
+    /// only way one is moved.
     @discardableResult
     public func take(_ path: String, name: String, source: DetectionSource, date: Date = Date(),
-                     mayAsk: Bool = true) throws -> DogHouseItem {
+                     mayAsk: Bool = true, stopping service: String? = nil) throws -> DogHouseItem {
         lock.lock()
         defer { lock.unlock() }
         let path = TreeWalker.usualPath(path)
@@ -148,7 +150,7 @@ public final class DogHouse: @unchecked Sendable {
             }
             entry.needsAdministrator = true
             entry.storedPath = Self.administratorFolder + "/" + id.uuidString
-            try administrator.take(path, to: entry.storedPath)
+            try administrator.take(path, to: entry.storedPath, stopping: service)
         }
         // Nothing in the Dog House can run: a file loses all but reading, a folder can't even be gone into.
         if !entry.needsAdministrator { chmod(entry.storedPath, isFolder ? 0o000 : 0o400) }

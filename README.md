@@ -45,9 +45,12 @@ macOS 14 or later.
 - **Schedules:** each scan can run every day, week or month at a time you set; the System Scan is weekly and the Deep
   Scan monthly to begin with. A scan starts when its time comes with the Mac on. One missed shows as due instead.
 - **Mac Health** looks at things no virus definition covers, and reports them. It moves nothing, and changes only what
-  you ask it to under Privacy:
+  you ask it to under Startup Items and Privacy:
   - **Startup Items:** what starts by itself, including launch agents and daemons, background items, cron, shell
     profiles, sign-in modules, configuration profiles, and browser add-ons, their helper programs and browser rules.
+    A launch agent or daemon, or a cron job, can be **switched off** and on again, or **removed**: a launch agent or
+    daemon goes to the Dog House, to put back if you need it. Daemons, and agents for everyone, ask for an
+    administrator's password. Background items that apps add can only be taken away in System Settings.
   - **App Trust:** whether each app is signed, notarised and unchanged since, and which were opened although macOS
     couldn't check them.
   - **Privacy:** which apps may see your screen, read what you type, control your Mac, read all your files, or use the

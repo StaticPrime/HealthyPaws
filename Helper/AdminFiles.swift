@@ -8,9 +8,10 @@ nonisolated struct AdminFiles: AdministratorFiles {
         var errorDescription: String?
     }
 
-    func take(_ source: String, to destination: String) throws {
+    func take(_ source: String, to destination: String, stopping service: String?) throws {
         try run("""
             set -e
+            if [ -n "$3" ]; then /bin/launchctl bootout "$3" 2>/dev/null || true; fi
             folder=$(/usr/bin/dirname "$2")
             /bin/mkdir -p "$folder"
             /usr/sbin/chown root:wheel "$folder" "$(/usr/bin/dirname "$folder")"
@@ -19,7 +20,23 @@ nonisolated struct AdminFiles: AdministratorFiles {
             [ ! -e "$2" ]
             /bin/mv -n "$1" "$2"
             if [ -d "$2" ] && [ ! -L "$2" ]; then /bin/chmod 000 "$2"; else /bin/chmod -h 400 "$2"; fi
-            """, [source, destination], prompt: "HealthyPaws wants to move a flagged file to the Dog House.")
+            """, [source, destination, service ?? ""],
+            prompt: service == nil ? "HealthyPaws wants to move a flagged file to the Dog House."
+                : "HealthyPaws wants to stop something that starts with your Mac, and move it to the Dog House.")
+    }
+
+    /// Switches a launch daemon off or on for everyone. macOS remembers which, and it stops or starts now.
+    func switchDaemon(_ label: String, plist: String, on: Bool) throws {
+        try run(on ? """
+            set -e
+            /bin/launchctl enable "system/$1"
+            /bin/launchctl bootstrap system "$2" 2>/dev/null || true
+            """ : """
+            set -e
+            /bin/launchctl disable "system/$1"
+            /bin/launchctl bootout "system/$1" 2>/dev/null || true
+            """, [label, plist],
+            prompt: "HealthyPaws wants to switch \(on ? "on" : "off") something that starts with your Mac.")
     }
 
     func giveBack(_ stored: String, to original: String, user: uid_t, group: gid_t, mode: mode_t) throws {

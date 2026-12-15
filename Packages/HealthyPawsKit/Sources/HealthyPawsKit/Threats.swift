@@ -28,6 +28,8 @@ public enum Threats {
             return "Apple’s own malware rules recognise it."
         case .communityRules:
             return "A community malware rule recognises it, so look before you move it."
+        case .startupItem:
+            return "You removed it from what starts by itself."
         case .definitions:
             var parts = name.split(separator: ".").map { $0.lowercased() }
             let unwanted = parts.first == "pua"

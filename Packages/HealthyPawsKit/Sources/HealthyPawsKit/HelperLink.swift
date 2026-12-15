@@ -35,6 +35,9 @@ public enum HelperCommand: Codable, Sendable, Equatable {
     case macHealth, checkHealth
     /// Takes back a permission left over from an app that's gone. Only once the person has said so.
     case removePermission(client: String, access: PrivacyGrant.Access)
+    /// Switches off, switches on or removes the startup item with this `StartupEntry.id`, which the last look listed.
+    /// Only once the person has asked.
+    case changeStartup(id: String, change: StartupChange)
     /// How GuardDog, PMail and TidyPaws stand with HealthyPaws.
     case integrations
     /// Turns working with GuardDog, PMail or TidyPaws on or off, in both.

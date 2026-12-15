@@ -46,7 +46,7 @@ public enum LinkChecks {
         return switch source {
         case .appleRules: .mac
         case .definitions: SignatureType.type(of: name) ?? .other
-        case .communityRules: .mac
+        case .communityRules, .startupItem: .mac
         }
     }
 

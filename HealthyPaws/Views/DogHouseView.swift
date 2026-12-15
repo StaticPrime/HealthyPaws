@@ -50,10 +50,16 @@ struct DogHouseView: View {
                             isPresented: Binding(get: { !restoring.isEmpty }, set: { if !$0 { restoring = [] } }),
                             presenting: restoring) { items in
             Button("Restore") { model.perform(.restore(items: items.map(\.id), alwaysAllow: false)) }
-            Button("Restore and Always Allow") { model.perform(.restore(items: items.map(\.id), alwaysAllow: true)) }
+            if !Self.onlyStartup(items) {
+                Button("Restore and Always Allow") { model.perform(.restore(items: items.map(\.id), alwaysAllow: true)) }
+            }
             Button("Cancel", role: .cancel) {}
         } message: { items in
-            Text("HealthyPaws flagged \(items.count == 1 ? "this as a threat" : "these as threats"). Only restore what you know is safe. Always Allow stops it being flagged again.")
+            if Self.onlyStartup(items) {
+                Text("You removed \(items.count == 1 ? "this" : "these") from what starts by itself. Once back, \(items.count == 1 ? "it starts" : "they start") again the next time you log in or restart your Mac.")
+            } else {
+                Text("HealthyPaws flagged \(items.count == 1 ? "this as a threat" : "these as threats"). Only restore what you know is safe. Always Allow stops it being flagged again.")
+            }
         }
         .confirmationDialog("Delete \(Words.count(deleting.count, "item")) for good?",
                             isPresented: Binding(get: { !deleting.isEmpty }, set: { if !$0 { deleting = [] } }),
@@ -63,6 +69,11 @@ struct DogHouseView: View {
         } message: { _ in
             Text("This can’t be undone.")
         }
+    }
+
+    /// Startup items removed in Mac Health weren't flagged, so there's nothing to always allow.
+    private static func onlyStartup(_ items: [DogHouseItem]) -> Bool {
+        items.allSatisfy { $0.source == .startupItem }
     }
 
     private var empty: some View {
